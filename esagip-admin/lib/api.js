@@ -314,6 +314,54 @@ export async function getVolunteersSummary() {
 
 export const getVolunteerSummary = getVolunteersSummary;
 
+export async function getVolunteerIdDocumentUrl(id) {
+  if (isMockMode()) {
+    return null;
+  }
+
+  const apiUrl = getApiBaseUrl();
+  const headers = { Accept: "image/*, application/json" };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let response;
+  try {
+    response = await fetch(`${apiUrl}/api/volunteers/${id}/id-document`, {
+      method: "GET",
+      headers,
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new ApiError(
+      error instanceof Error ? `Unable to load ID document: ${error.message}` : "Unable to load ID document.",
+      { status: 0 },
+    );
+  }
+
+  if (response.status === 401) {
+    notifyUnauthorized();
+    throw new ApiError("Unauthenticated.", { status: 401 });
+  }
+
+  if (response.status === 404) {
+    return null;
+  }
+
+  if (!response.ok) {
+    let message = `Unable to load ID document (HTTP ${response.status}).`;
+    try {
+      const payload = await response.json();
+      if (payload?.message) message = payload.message;
+    } catch {
+      // Non-JSON error body
+    }
+    throw new ApiError(message, { status: response.status });
+  }
+
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
 export async function approveVolunteer(id) {
   if (isMockMode()) {
     const volunteer = mockVolunteers.find((v) => String(v.id) === String(id));

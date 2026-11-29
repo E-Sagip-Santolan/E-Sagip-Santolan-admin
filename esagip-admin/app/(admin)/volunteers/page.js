@@ -12,6 +12,7 @@ import Table from "@/components/Table";
 import {
   approveVolunteer,
   getSkills,
+  getVolunteerIdDocumentUrl,
   getVolunteers,
   getVolunteersSummary,
   rejectVolunteer,
@@ -76,7 +77,61 @@ export default function VolunteersPage() {
   const [actionError, setActionError] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
 
+  // Valid ID document preview state (fetched via GET /api/volunteers/{id}/id-document)
+  const [idDocState, setIdDocState] = useState({ volunteerId: null, url: null, loading: false, error: "" });
+
   const [reloadTick, setReloadTick] = useState(0);
+
+  const activeIdTarget = reviewTarget || detailTarget;
+  const activeIdVolunteerId = activeIdTarget?.id ?? null;
+  const activeIdHasValidId = activeIdTarget?.has_valid_id;
+
+  useEffect(() => {
+    let active = true;
+    let createdUrl = null;
+
+    if (!activeIdVolunteerId || activeIdHasValidId === false) {
+      Promise.resolve().then(() => {
+        if (active) {
+          setIdDocState({ volunteerId: activeIdVolunteerId, url: null, loading: false, error: "" });
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    Promise.resolve().then(() => {
+      if (active) {
+        setIdDocState({ volunteerId: activeIdVolunteerId, url: null, loading: true, error: "" });
+      }
+    });
+
+    getVolunteerIdDocumentUrl(activeIdVolunteerId)
+      .then((url) => {
+        if (!active) {
+          if (url) URL.revokeObjectURL(url);
+          return;
+        }
+        createdUrl = url;
+        setIdDocState({ volunteerId: activeIdVolunteerId, url, loading: false, error: "" });
+      })
+      .catch((err) => {
+        if (active) {
+          setIdDocState({
+            volunteerId: activeIdVolunteerId,
+            url: null,
+            loading: false,
+            error: err instanceof Error ? err.message : "Unable to load valid ID.",
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [activeIdVolunteerId, activeIdHasValidId]);
 
   useEffect(() => {
     let active = true;
@@ -436,8 +491,39 @@ export default function VolunteersPage() {
         {reviewTarget && (
           <div className={styles.reviewLayout}>
             <div className={styles.eligibilityCard}>
-              <span className={styles.eligibilityHeader}>AUTHORIZED BARANGAY SANTOLAN DRRMO REVIEW ONLY</span>
-              <strong className={styles.eligibilityTag}>SANTOLAN</strong>
+              <div>
+                <span className={styles.eligibilityHeader}>AUTHORIZED BARANGAY SANTOLAN DRRMO REVIEW ONLY</span>
+                <strong className={styles.eligibilityTag}>SUBMITTED VALID ID</strong>
+              </div>
+
+              <div className={styles.idPreviewFrame}>
+                {idDocState.loading && idDocState.volunteerId === reviewTarget.id ? (
+                  <span className={styles.idPreviewPlaceholder}>Loading valid ID…</span>
+                ) : idDocState.url && idDocState.volunteerId === reviewTarget.id ? (
+                  <a
+                    href={idDocState.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.idPreviewLink}
+                    title="Open full-size valid ID in new tab"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={idDocState.url}
+                      alt={`Valid ID submitted by ${reviewTarget.name}`}
+                      className={styles.idPreviewImg}
+                    />
+                    <span className={styles.idPreviewCaption}>Open full image ↗</span>
+                  </a>
+                ) : idDocState.error && idDocState.volunteerId === reviewTarget.id ? (
+                  <span className={styles.idPreviewPlaceholder}>{idDocState.error}</span>
+                ) : (
+                  <span className={styles.idPreviewPlaceholder}>
+                    No valid ID photo uploaded for this record.
+                  </span>
+                )}
+              </div>
+
               <div className={styles.eligibilityBottom}>
                 <div className={styles.eligibilityAvatar}>{getInitials(reviewTarget.name)}</div>
                 <div>
@@ -448,7 +534,7 @@ export default function VolunteersPage() {
                     {calculateAge(reviewTarget.birthdate) !== null
                       ? `Age ${calculateAge(reviewTarget.birthdate)}`
                       : "Age N/A"}{" "}
-                    · Consent accepted
+                    · {reviewTarget.has_valid_id ? "ID uploaded" : "No ID on file"}
                   </p>
                 </div>
               </div>
@@ -565,6 +651,34 @@ export default function VolunteersPage() {
                   <div><dt>Training</dt><dd>{detailTarget.training || "None listed"}</dd></div>
                   <div><dt>Registered</dt><dd>{formatDateTime(detailTarget.created_at)}</dd></div>
                 </dl>
+              </div>
+
+              <div className={styles.drawerSection}>
+                <h4>SUBMITTED VALID ID</h4>
+                <div className={styles.drawerIdBox}>
+                  {idDocState.loading && idDocState.volunteerId === detailTarget.id ? (
+                    <span className={styles.mutedText}>Loading valid ID…</span>
+                  ) : idDocState.url && idDocState.volunteerId === detailTarget.id ? (
+                    <a
+                      href={idDocState.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.drawerIdLink}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={idDocState.url}
+                        alt={`Valid ID submitted by ${detailTarget.name}`}
+                        className={styles.drawerIdImg}
+                      />
+                      <span>Open full image ↗</span>
+                    </a>
+                  ) : (
+                    <span className={styles.mutedText}>
+                      {idDocState.error || "No valid ID photo uploaded for this volunteer."}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className={styles.drawerSection}>

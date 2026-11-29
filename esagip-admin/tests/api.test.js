@@ -4,6 +4,8 @@ const health = require("../mock/health.json");
 const skills = require("../mock/skills.json");
 const volunteers = require("../mock/volunteers.json");
 const admins = require("../mock/admins.json");
+const operations = require("../mock/operations.json");
+const signups = require("../mock/signups.json");
 
 const ERD_PERMISSIONS = [
   "volunteer_approvals",
@@ -57,6 +59,31 @@ test("mock admins fixture uses exact snake_case ERD permission keys and example.
     assert.ok(Array.isArray(admin.permissions));
     for (const perm of admin.permissions) {
       assert.ok(ERD_PERMISSIONS.includes(perm), `Unexpected permission key: ${perm}`);
+    }
+  }
+});
+
+test("mock operations and signups fixtures match Phase 3 OperationResource contract", () => {
+  assert.ok(Array.isArray(operations) && operations.length === 3);
+  for (const op of operations) {
+    assert.equal(typeof op.id, "number");
+    assert.equal(typeof op.title, "string");
+    assert.equal(typeof op.location, "string");
+    assert.equal(typeof op.starts_at, "string");
+    assert.equal(typeof op.ends_at, "string");
+    assert.equal(typeof op.volunteer_slots, "number");
+    assert.equal(typeof op.safety_reminder, "string");
+    assert.ok(["scheduled", "completed", "cancelled"].includes(op.status));
+    assert.ok(["scheduled", "ongoing", "completed", "cancelled"].includes(op.display_status));
+    assert.ok(Array.isArray(op.skills));
+
+    const opSignups = signups[String(op.id)] || [];
+    assert.ok(Array.isArray(opSignups));
+    for (const row of opSignups) {
+      assert.equal(typeof row.user_id, "number");
+      assert.equal(typeof row.name, "string");
+      assert.ok(row.email.endsWith("@example.test"));
+      assert.equal(typeof row.contact_number, "string");
     }
   }
 });

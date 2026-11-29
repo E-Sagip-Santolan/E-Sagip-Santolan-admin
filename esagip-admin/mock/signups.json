@@ -1,0 +1,115 @@
+{
+  "1": [
+    {
+      "user_id": 105,
+      "name": "Maria Santos",
+      "email": "maria.santos@example.test",
+      "contact_number": "09170000105",
+      "address_area": "Zone 2, Amang Rodriguez Ave., Santolan",
+      "availability": "available",
+      "skills": [
+        { "id": 10, "name": "Basic First Aid / CPR", "category": "Medical & First Aid" },
+        { "id": 1, "name": "Relief Goods Packing", "category": "Logistics & Relief Operations" }
+      ],
+      "status": "signed_up",
+      "acknowledged_at": "2026-11-28T11:20:00+08:00",
+      "reminder_version": "1.0"
+    },
+    {
+      "user_id": 104,
+      "name": "Juan Dela Cruz",
+      "email": "juan.delacruz@example.test",
+      "contact_number": "09170000104",
+      "address_area": "Zone 3, F. Mariano Ave., Santolan",
+      "availability": "on_operation",
+      "skills": [
+        { "id": 15, "name": "Boat / Bangka Operator", "category": "Transport & Technical" },
+        { "id": 2, "name": "Donation Sorting", "category": "Logistics & Relief Operations" }
+      ],
+      "status": "signed_up",
+      "acknowledged_at": "2026-11-28T13:05:00+08:00",
+      "reminder_version": "1.0"
+    },
+    {
+      "user_id": 102,
+      "name": "Miguel Garcia",
+      "email": "miguel.garcia@example.test",
+      "contact_number": "09170000102",
+      "address_area": "Zone 1, Evangelista St., Santolan",
+      "availability": "unavailable",
+      "skills": [
+        { "id": 13, "name": "Driver (4-Wheel / Truck / Van)", "category": "Transport & Technical" },
+        { "id": 4, "name": "Debris Clearing & Heavy Lifting", "category": "Physical Labor & Clean-Up" },
+        { "id": 10, "name": "Basic First Aid / CPR", "category": "Medical & First Aid" }
+      ],
+      "status": "signed_up",
+      "acknowledged_at": "2026-11-28T15:40:00+08:00",
+      "reminder_version": "1.0"
+    }
+  ],
+  "2": [
+    {
+      "user_id": 105,
+      "name": "Maria Santos",
+      "email": "maria.santos@example.test",
+      "contact_number": "09170000105",
+      "address_area": "Zone 2, Amang Rodriguez Ave., Santolan",
+      "availability": "available",
+      "skills": [
+        { "id": 10, "name": "Basic First Aid / CPR", "category": "Medical & First Aid" },
+        { "id": 1, "name": "Relief Goods Packing", "category": "Logistics & Relief Operations" }
+      ],
+      "status": "signed_up",
+      "acknowledged_at": "2026-11-27T09:15:00+08:00",
+      "reminder_version": "1.0"
+    },
+    {
+      "user_id": 104,
+      "name": "Juan Dela Cruz",
+      "email": "juan.delacruz@example.test",
+      "contact_number": "09170000104",
+      "address_area": "Zone 3, F. Mariano Ave., Santolan",
+      "availability": "on_operation",
+      "skills": [
+        { "id": 15, "name": "Boat / Bangka Operator", "category": "Transport & Technical" },
+        { "id": 2, "name": "Donation Sorting", "category": "Logistics & Relief Operations" }
+      ],
+      "status": "signed_up",
+      "acknowledged_at": "2026-11-27T10:45:00+08:00",
+      "reminder_version": "1.0"
+    }
+  ],
+  "3": [
+    {
+      "user_id": 105,
+      "name": "Maria Santos",
+      "email": "maria.santos@example.test",
+      "contact_number": "09170000105",
+      "address_area": "Zone 2, Amang Rodriguez Ave., Santolan",
+      "availability": "available",
+      "skills": [
+        { "id": 10, "name": "Basic First Aid / CPR", "category": "Medical & First Aid" },
+        { "id": 1, "name": "Relief Goods Packing", "category": "Logistics & Relief Operations" }
+      ],
+      "status": "signed_up",
+      "acknowledged_at": "2026-11-18T08:30:00+08:00",
+      "reminder_version": "1.0"
+    },
+    {
+      "user_id": 102,
+      "name": "Miguel Garcia",
+      "email": "miguel.garcia@example.test",
+      "contact_number": "09170000102",
+      "address_area": "Zone 1, Evangelista St., Santolan",
+      "availability": "unavailable",
+      "skills": [
+        { "id": 13, "name": "Driver (4-Wheel / Truck / Van)", "category": "Transport & Technical" },
+        { "id": 4, "name": "Debris Clearing & Heavy Lifting", "category": "Physical Labor & Clean-Up" },
+        { "id": 10, "name": "Basic First Aid / CPR", "category": "Medical & First Aid" }
+      ],
+      "status": "signed_up",
+      "acknowledged_at": "2026-11-18T09:10:00+08:00",
+      "reminder_version": "1.0"
+    }
+  ]
+}

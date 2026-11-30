@@ -1,5 +1,7 @@
 import mockAdminsSeed from "@/mock/admins.json";
 import mockHealth from "@/mock/health.json";
+import mockOperationsSeed from "@/mock/operations.json";
+import mockSignupsSeed from "@/mock/signups.json";
 import mockSkills from "@/mock/skills.json";
 import mockVolunteersSeed from "@/mock/volunteers.json";
 import {
@@ -14,6 +16,13 @@ import { ALL_PERMISSION_KEYS, validatePassword } from "@/lib/rbac";
 
 let mockVolunteers = mockVolunteersSeed.map((item) => ({ ...item, skills: [...item.skills] }));
 let mockAdmins = mockAdminsSeed.map((item) => ({ ...item, permissions: [...item.permissions] }));
+let mockOperations = mockOperationsSeed.map((item) => ({ ...item, skills: [...(item.skills || [])] }));
+const mockSignupsByOp = Object.fromEntries(
+  Object.entries(mockSignupsSeed).map(([opId, rows]) => [
+    opId,
+    rows.map((row) => ({ ...row, skills: [...(row.skills || [])] })),
+  ]),
+);
 
 export class ApiError extends Error {
   constructor(message, { status = 0, errors = null } = {}) {
@@ -305,6 +314,54 @@ export async function getVolunteersSummary() {
 
 export const getVolunteerSummary = getVolunteersSummary;
 
+export async function getVolunteerIdDocumentUrl(id) {
+  if (isMockMode()) {
+    return null;
+  }
+
+  const apiUrl = getApiBaseUrl();
+  const headers = { Accept: "image/*, application/json" };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let response;
+  try {
+    response = await fetch(`${apiUrl}/api/volunteers/${id}/id-document`, {
+      method: "GET",
+      headers,
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new ApiError(
+      error instanceof Error ? `Unable to load ID document: ${error.message}` : "Unable to load ID document.",
+      { status: 0 },
+    );
+  }
+
+  if (response.status === 401) {
+    notifyUnauthorized();
+    throw new ApiError("Unauthenticated.", { status: 401 });
+  }
+
+  if (response.status === 404) {
+    return null;
+  }
+
+  if (!response.ok) {
+    let message = `Unable to load ID document (HTTP ${response.status}).`;
+    try {
+      const payload = await response.json();
+      if (payload?.message) message = payload.message;
+    } catch {
+      // Non-JSON error body
+    }
+    throw new ApiError(message, { status: response.status });
+  }
+
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
 export async function approveVolunteer(id) {
   if (isMockMode()) {
     const volunteer = mockVolunteers.find((v) => String(v.id) === String(id));
@@ -428,4 +485,257 @@ export async function updateAdmin(id, updates) {
     return { data: { ...admin }, message: "Admin updated." };
   }
   return apiRequest(`/api/admins/${id}`, { method: "PUT", body: updates });
+}
+
+function computeMockDisplayStatus(op) {
+  if (op.status === "cancelled") return "cancelled";
+  if (op.status === "completed") return "completed";
+  const now = Date.now();
+  const starts = new Date(op.starts_at).getTime();
+  const ends = op.ends_at ? new Date(op.ends_at).getTime() : NaN;
+  if (!Number.isNaN(ends) && ends <= now) return "completed";
+  if (!Number.isNaN(starts) && starts <= now) return "ongoing";
+  return "scheduled";
+}
+
+function hydrateMockOperation(op) {
+  const signups = (mockSignupsByOp[String(op.id)] || []).filter((s) => s.status === "signed_up");
+  const signedUpCount = signups.length;
+  const slots = Number(op.volunteer_slots) || 1;
+  const remaining = Math.max(slots - signedUpCount, 0);
+  return {
+    ...op,
+    volunteer_slots: slots,
+    signed_up_count: signedUpCount,
+    remaining_slots: remaining,
+    is_full: remaining === 0,
+    display_status: computeMockDisplayStatus(op),
+  };
+}
+
+export async function getOperations(params = {}) {
+  if (isMockMode()) {
+    const { status, skill, search, page = 1, per_page: perPage = 10 } = params;
+    let list = mockOperations.map(hydrateMockOperation);
+
+    if (status) {
+      list = list.filter((op) => op.display_status === status);
+    }
+    if (skill) {
+      list = list.filter((op) => (op.skills || []).some((s) => String(s.id) === String(skill)));
+    }
+    if (search) {
+      const q = search.toLowerCase();
+      list = list.filter(
+        (op) =>
+          op.title.toLowerCase().includes(q) ||
+          (op.description || "").toLowerCase().includes(q) ||
+          op.location.toLowerCase().includes(q),
+      );
+    }
+
+    const safePerPage = Math.min(50, Math.max(1, Number(perPage) || 10));
+    const total = list.length;
+    const lastPage = Math.max(1, Math.ceil(total / safePerPage));
+    const safePage = Math.min(lastPage, Math.max(1, Number(page) || 1));
+    const start = (safePage - 1) * safePerPage;
+
+    return {
+      data: list.slice(start, start + safePerPage),
+      message: "OK",
+      meta: { page: safePage, per_page: safePerPage, total, last_page: lastPage },
+    };
+  }
+
+  return apiRequest(`/api/operations${buildQuery(params)}`);
+}
+
+export async function getOperation(id) {
+  if (isMockMode()) {
+    const op = mockOperations.find((item) => String(item.id) === String(id));
+    if (!op) throw new ApiError("Not found.", { status: 404 });
+    return { data: hydrateMockOperation(op), message: "OK" };
+  }
+  return apiRequest(`/api/operations/${id}`);
+}
+
+export async function createOperation({
+  title,
+  description = "",
+  location,
+  starts_at,
+  ends_at,
+  volunteer_slots,
+  safety_reminder,
+  skills = [],
+}) {
+  if (isMockMode()) {
+    const errors = {};
+    if (!String(title || "").trim()) errors.title = ["The title field is required."];
+    if (!String(location || "").trim()) errors.location = ["The location field is required."];
+    if (!starts_at) errors.starts_at = ["The start date and time is required."];
+    if (!ends_at) errors.ends_at = ["The end date and time is required."];
+    else if (starts_at && new Date(ends_at).getTime() <= new Date(starts_at).getTime()) {
+      errors.ends_at = ["The end time must be after the start time."];
+    }
+    const slots = Number(volunteer_slots);
+    if (!Number.isInteger(slots) || slots < 1 || slots > 500) {
+      errors.volunteer_slots = ["Volunteer slots must be an integer between 1 and 500."];
+    }
+    if (!String(safety_reminder || "").trim()) {
+      errors.safety_reminder = ["The safety reminder field is required."];
+    }
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+
+    const nextId = mockOperations.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+    const skillObjs = (skills || [])
+      .map((sid) => mockSkills.find((s) => String(s.id) === String(sid)))
+      .filter(Boolean);
+
+    const created = {
+      id: nextId,
+      title: String(title).trim(),
+      description: String(description || "").trim() || null,
+      location: String(location).trim(),
+      starts_at: new Date(starts_at).toISOString(),
+      ends_at: new Date(ends_at).toISOString(),
+      volunteer_slots: slots,
+      status: "scheduled",
+      safety_reminder: String(safety_reminder).trim(),
+      safety_reminder_version: "1.0",
+      skills: skillObjs,
+      is_signed_up: false,
+      created_at: new Date().toISOString(),
+    };
+    mockOperations = [created, ...mockOperations];
+    mockSignupsByOp[String(nextId)] = [];
+    return { data: hydrateMockOperation(created), message: "Operation created." };
+  }
+
+  return apiRequest("/api/operations", {
+    method: "POST",
+    body: {
+      title: String(title).trim(),
+      description: String(description || "").trim() || null,
+      location: String(location).trim(),
+      starts_at,
+      ends_at,
+      volunteer_slots: Number(volunteer_slots),
+      safety_reminder: String(safety_reminder).trim(),
+      skills: (skills || []).map(Number),
+    },
+  });
+}
+
+export async function updateOperation(id, updates) {
+  if (isMockMode()) {
+    const op = mockOperations.find((item) => String(item.id) === String(id));
+    if (!op) throw new ApiError("Not found.", { status: 404 });
+
+    const hydrated = hydrateMockOperation(op);
+    const errors = {};
+    const nextStarts = updates.starts_at ?? op.starts_at;
+    const nextEnds = updates.ends_at ?? op.ends_at;
+    if (nextStarts && nextEnds && new Date(nextEnds).getTime() <= new Date(nextStarts).getTime()) {
+      errors.ends_at = ["The end time must be after the start time."];
+    }
+    if (updates.volunteer_slots !== undefined) {
+      const slots = Number(updates.volunteer_slots);
+      if (!Number.isInteger(slots) || slots < 1 || slots > 500) {
+        errors.volunteer_slots = ["Volunteer slots must be an integer between 1 and 500."];
+      } else if (slots < hydrated.signed_up_count) {
+        errors.volunteer_slots = ["The slot limit cannot be lower than the current sign-up count."];
+      }
+    }
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+
+    if (updates.title !== undefined) op.title = String(updates.title).trim();
+    if (updates.description !== undefined) op.description = String(updates.description || "").trim() || null;
+    if (updates.location !== undefined) op.location = String(updates.location).trim();
+    if (updates.starts_at !== undefined) op.starts_at = new Date(updates.starts_at).toISOString();
+    if (updates.ends_at !== undefined) op.ends_at = new Date(updates.ends_at).toISOString();
+    if (updates.volunteer_slots !== undefined) op.volunteer_slots = Number(updates.volunteer_slots);
+    if (updates.safety_reminder !== undefined) op.safety_reminder = String(updates.safety_reminder).trim();
+    if (updates.skills !== undefined) {
+      op.skills = (updates.skills || [])
+        .map((sid) => mockSkills.find((s) => String(s.id) === String(sid)))
+        .filter(Boolean);
+    }
+
+    return { data: hydrateMockOperation(op), message: "Operation updated." };
+  }
+
+  const body = { ...updates };
+  if (body.volunteer_slots !== undefined) body.volunteer_slots = Number(body.volunteer_slots);
+  if (Array.isArray(body.skills)) body.skills = body.skills.map(Number);
+  return apiRequest(`/api/operations/${id}`, { method: "PUT", body });
+}
+
+export async function completeOperation(id) {
+  if (isMockMode()) {
+    const op = mockOperations.find((item) => String(item.id) === String(id));
+    if (!op) throw new ApiError("Not found.", { status: 404 });
+    if (op.status !== "scheduled") {
+      throw new ApiError("Only scheduled or ongoing operations can be completed.", { status: 409 });
+    }
+    op.status = "completed";
+    const hydrated = hydrateMockOperation(op);
+    return {
+      data: { id: hydrated.id, status: hydrated.status, display_status: hydrated.display_status },
+      message: "Operation marked as completed.",
+    };
+  }
+  return apiRequest(`/api/operations/${id}/complete`, { method: "POST" });
+}
+
+export async function cancelOperation(id) {
+  if (isMockMode()) {
+    const op = mockOperations.find((item) => String(item.id) === String(id));
+    if (!op) throw new ApiError("Not found.", { status: 404 });
+    if (op.status !== "scheduled") {
+      throw new ApiError("Only scheduled operations can be cancelled.", { status: 409 });
+    }
+    op.status = "cancelled";
+    const hydrated = hydrateMockOperation(op);
+    return {
+      data: { id: hydrated.id, status: hydrated.status, display_status: hydrated.display_status },
+      message: "Operation cancelled.",
+    };
+  }
+  return apiRequest(`/api/operations/${id}/cancel`, { method: "POST" });
+}
+
+export async function getSignups(operationId, params = {}) {
+  if (isMockMode()) {
+    const op = mockOperations.find((item) => String(item.id) === String(operationId));
+    if (!op) throw new ApiError("Not found.", { status: 404 });
+    const rows = (mockSignupsByOp[String(operationId)] || []).filter((s) => s.status === "signed_up");
+    const { page = 1, per_page: perPage = 50 } = params;
+    const safePerPage = Math.min(50, Math.max(1, Number(perPage) || 50));
+    const total = rows.length;
+    const lastPage = Math.max(1, Math.ceil(total / safePerPage));
+    const safePage = Math.min(lastPage, Math.max(1, Number(page) || 1));
+    const start = (safePage - 1) * safePerPage;
+    return {
+      data: rows.slice(start, start + safePerPage),
+      message: "OK",
+      meta: { page: safePage, per_page: safePerPage, total, last_page: lastPage },
+    };
+  }
+  return apiRequest(`/api/operations/${operationId}/signups${buildQuery(params)}`);
+}
+
+export async function removeSignup(operationId, userId) {
+  if (isMockMode()) {
+    const rows = mockSignupsByOp[String(operationId)] || [];
+    const target = rows.find((r) => String(r.user_id) === String(userId));
+    if (!target) throw new ApiError("Not found.", { status: 404 });
+    target.status = "cancelled";
+    return { data: null, message: "Volunteer removed from operation." };
+  }
+  return apiRequest(`/api/operations/${operationId}/signups/${userId}`, { method: "DELETE" });
 }

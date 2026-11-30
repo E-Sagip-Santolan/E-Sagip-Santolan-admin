@@ -1,4 +1,5 @@
 import mockAdminsSeed from "@/mock/admins.json";
+import mockAttendanceSeed from "@/mock/attendance.json";
 import mockHealth from "@/mock/health.json";
 import mockOperationsSeed from "@/mock/operations.json";
 import mockSignupsSeed from "@/mock/signups.json";
@@ -17,6 +18,7 @@ import { ALL_PERMISSION_KEYS, validatePassword } from "@/lib/rbac";
 let mockVolunteers = mockVolunteersSeed.map((item) => ({ ...item, skills: [...item.skills] }));
 let mockAdmins = mockAdminsSeed.map((item) => ({ ...item, permissions: [...item.permissions] }));
 let mockOperations = mockOperationsSeed.map((item) => ({ ...item, skills: [...(item.skills || [])] }));
+let mockAttendance = mockAttendanceSeed.map((item) => ({ ...item }));
 const mockSignupsByOp = Object.fromEntries(
   Object.entries(mockSignupsSeed).map(([opId, rows]) => [
     opId,
@@ -603,6 +605,7 @@ export async function createOperation({
       ends_at: new Date(ends_at).toISOString(),
       volunteer_slots: slots,
       status: "scheduled",
+      checkin_code: String(Math.floor(100000 + Math.random() * 900000)),
       safety_reminder: String(safety_reminder).trim(),
       safety_reminder_version: "1.0",
       skills: skillObjs,
@@ -683,6 +686,33 @@ export async function completeOperation(id) {
       throw new ApiError("Only scheduled or ongoing operations can be completed.", { status: 409 });
     }
     op.status = "completed";
+    const activeSignups = (mockSignupsByOp[String(op.id)] || []).filter((s) => s.status === "signed_up");
+    for (const s of activeSignups) {
+      const hasRow = mockAttendance.some(
+        (row) => String(row.operation_id) === String(op.id) && String(row.user_id) === String(s.user_id),
+      );
+      if (!hasRow) {
+        const nextId = mockAttendance.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+        mockAttendance = [
+          {
+            id: nextId,
+            signup_id: nextId + 1000,
+            operation_id: op.id,
+            operation_title: op.title,
+            user_id: s.user_id,
+            volunteer_name: s.name,
+            checkin_at: null,
+            checkout_at: null,
+            status: "absent",
+            source: "app",
+            hours: null,
+            confirmed_by: null,
+            confirmed_at: null,
+          },
+          ...mockAttendance,
+        ];
+      }
+    }
     const hydrated = hydrateMockOperation(op);
     return {
       data: { id: hydrated.id, status: hydrated.status, display_status: hydrated.display_status },
@@ -738,4 +768,174 @@ export async function removeSignup(operationId, userId) {
     return { data: null, message: "Volunteer removed from operation." };
   }
   return apiRequest(`/api/operations/${operationId}/signups/${userId}`, { method: "DELETE" });
+}
+
+function computeMockHours(record) {
+  if (record.status !== "confirmed" || !record.checkin_at || !record.checkout_at) {
+    return null;
+  }
+  const diffMs = new Date(record.checkout_at).getTime() - new Date(record.checkin_at).getTime();
+  if (Number.isNaN(diffMs) || diffMs <= 0) return null;
+  return Math.round((diffMs / 3600000) * 100) / 100;
+}
+
+export async function getAttendance(params = {}) {
+  if (isMockMode()) {
+    const { operation_id: operationId, status, page = 1 } = params;
+    let scoped = mockAttendance.map((row) => ({ ...row, hours: computeMockHours(row) }));
+
+    if (operationId) {
+      scoped = scoped.filter((row) => String(row.operation_id) === String(operationId));
+    }
+
+    const counts = {
+      confirmed: scoped.filter((row) => row.status === "confirmed").length,
+      pending: scoped.filter((row) => row.status === "pending").length,
+      total: scoped.length,
+    };
+
+    let filtered = scoped;
+    if (status) {
+      filtered = scoped.filter((row) => row.status === status);
+    }
+
+    const perPage = 10;
+    const total = filtered.length;
+    const lastPage = Math.max(1, Math.ceil(total / perPage));
+    const safePage = Math.min(lastPage, Math.max(1, Number(page) || 1));
+    const start = (safePage - 1) * perPage;
+
+    return {
+      data: filtered.slice(start, start + perPage),
+      counts,
+      meta: { page: safePage, per_page: perPage, total, last_page: lastPage },
+      message: "OK",
+    };
+  }
+
+  return apiRequest(`/api/admin/attendance${buildQuery(params)}`);
+}
+
+export async function confirmAttendance(id) {
+  if (isMockMode()) {
+    const record = mockAttendance.find((row) => String(row.id) === String(id));
+    if (!record) throw new ApiError("Not found.", { status: 404 });
+    if (record.status !== "pending") {
+      throw new ApiError("Only pending attendance records can be confirmed.", { status: 409 });
+    }
+    const actor = getMockCurrentUser();
+    record.status = "confirmed";
+    record.confirmed_by = actor?.id || 1;
+    record.confirmed_at = new Date().toISOString();
+    record.hours = computeMockHours(record);
+    return { data: { ...record }, message: "Attendance confirmed." };
+  }
+  return apiRequest(`/api/attendance/${id}/confirm`, { method: "POST" });
+}
+
+export async function rejectAttendance(id) {
+  if (isMockMode()) {
+    const record = mockAttendance.find((row) => String(row.id) === String(id));
+    if (!record) throw new ApiError("Not found.", { status: 404 });
+    if (record.status !== "pending") {
+      throw new ApiError("Only pending attendance records can be rejected.", { status: 409 });
+    }
+    record.status = "rejected";
+    record.confirmed_by = null;
+    record.confirmed_at = null;
+    record.hours = null;
+    return { data: { ...record }, message: "Attendance rejected." };
+  }
+  return apiRequest(`/api/attendance/${id}/reject`, { method: "POST" });
+}
+
+export async function addManualAttendance(operationId, { user_id, checkin_at, checkout_at }) {
+  if (isMockMode()) {
+    const op = mockOperations.find((item) => String(item.id) === String(operationId));
+    if (!op) throw new ApiError("Not found.", { status: 404 });
+    if (op.status === "cancelled") {
+      throw new ApiError("Manual attendance cannot be recorded for a cancelled operation.", { status: 409 });
+    }
+    const errors = {};
+    if (!user_id) errors.user_id = ["Please select a signed-up volunteer."];
+    if (!checkin_at) errors.checkin_at = ["Check-in time is required."];
+    if (!checkout_at) errors.checkout_at = ["Check-out time is required."];
+    else if (checkin_at && new Date(checkout_at).getTime() <= new Date(checkin_at).getTime()) {
+      errors.checkout_at = ["Check-out time must be after check-in time."];
+    }
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+
+    const signup = (mockSignupsByOp[String(op.id)] || []).find(
+      (s) => s.status === "signed_up" && String(s.user_id) === String(user_id),
+    );
+    if (!signup) {
+      throw new ApiError("Volunteer is not signed up for this operation.", { status: 409 });
+    }
+
+    const actor = getMockCurrentUser();
+    const existing = mockAttendance.find(
+      (row) => String(row.operation_id) === String(op.id) && String(row.user_id) === String(user_id),
+    );
+
+    if (existing) {
+      existing.checkin_at = new Date(checkin_at).toISOString();
+      existing.checkout_at = new Date(checkout_at).toISOString();
+      existing.source = "manual";
+      existing.status = "confirmed";
+      existing.confirmed_by = actor?.id || 1;
+      existing.confirmed_at = new Date().toISOString();
+      existing.hours = computeMockHours(existing);
+      return { data: { ...existing }, message: "Manual attendance recorded." };
+    }
+
+    const nextId = mockAttendance.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+    const created = {
+      id: nextId,
+      signup_id: nextId + 1000,
+      operation_id: op.id,
+      operation_title: op.title,
+      user_id: signup.user_id,
+      volunteer_name: signup.name,
+      checkin_at: new Date(checkin_at).toISOString(),
+      checkout_at: new Date(checkout_at).toISOString(),
+      status: "confirmed",
+      source: "manual",
+      confirmed_by: actor?.id || 1,
+      confirmed_at: new Date().toISOString(),
+    };
+    created.hours = computeMockHours(created);
+    mockAttendance = [created, ...mockAttendance];
+    return { data: { ...created }, message: "Manual attendance recorded." };
+  }
+
+  return apiRequest(`/api/operations/${operationId}/attendance/manual`, {
+    method: "POST",
+    body: {
+      user_id: Number(user_id),
+      checkin_at,
+      checkout_at,
+    },
+  });
+}
+
+export async function regenerateCheckinCode(operationId) {
+  if (isMockMode()) {
+    const op = mockOperations.find((item) => String(item.id) === String(operationId));
+    if (!op) throw new ApiError("Not found.", { status: 404 });
+    if (op.status !== "scheduled") {
+      throw new ApiError("Check-in code can only be regenerated for scheduled operations.", { status: 409 });
+    }
+    let nextCode = String(Math.floor(100000 + Math.random() * 900000));
+    if (nextCode === op.checkin_code) {
+      nextCode = String(((Number(nextCode) + 137) % 900000) + 100000);
+    }
+    op.checkin_code = nextCode;
+    return {
+      data: { operation_id: op.id, checkin_code: op.checkin_code },
+      message: "Check-in code regenerated.",
+    };
+  }
+  return apiRequest(`/api/operations/${operationId}/checkin-code/regenerate`, { method: "POST" });
 }

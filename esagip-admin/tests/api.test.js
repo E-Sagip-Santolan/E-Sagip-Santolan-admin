@@ -87,3 +87,22 @@ test("mock operations and signups fixtures match Phase 3 OperationResource contr
     }
   }
 });
+
+const attendance = require("../mock/attendance.json");
+
+test("mock attendance fixture matches Phase 4 AdminAttendanceResource contract", () => {
+  assert.ok(Array.isArray(attendance) && attendance.length >= 4);
+  const statuses = new Set(attendance.map((r) => r.status));
+  for (const expected of ["pending", "confirmed", "rejected", "absent"]) {
+    assert.ok(statuses.has(expected), `Missing attendance status: ${expected}`);
+  }
+  for (const row of attendance) {
+    assert.equal(typeof row.id, "number");
+    assert.equal(typeof row.operation_id, "number");
+    assert.equal(typeof row.operation_title, "string");
+    assert.equal(typeof row.user_id, "number");
+    assert.equal(typeof row.volunteer_name, "string");
+    assert.ok(["app", "manual"].includes(row.source));
+    assert.ok(["pending", "confirmed", "rejected", "absent"].includes(row.status));
+  }
+});

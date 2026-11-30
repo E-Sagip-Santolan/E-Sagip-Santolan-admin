@@ -538,6 +538,36 @@
   font-weight: 600;
 }
 
+.pendingWarnBox {
+  padding: 11px 13px;
+  border: 1px solid #fde68a;
+  border-radius: var(--radius-md);
+  background: #fffbeb;
+  color: #92400e;
+  font-size: var(--font-size-xs);
+}
+
+.pendingInfoBox {
+  padding: 11px 13px;
+  border: 1px solid #dbeafe;
+  border-radius: var(--radius-md);
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: var(--font-size-xs);
+}
+
+.pendingWarnBox strong,
+.pendingInfoBox strong {
+  display: block;
+  margin-bottom: 3px;
+}
+
+.pendingWarnBox p,
+.pendingInfoBox p {
+  margin: 0;
+  line-height: 1.45;
+}
+
 .signupModal {
   display: grid;
   gap: 14px;

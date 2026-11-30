@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useAuth } from "@/components/AuthProvider";
 import Badge from "@/components/Badge";
 import Button from "@/components/Button";
 import Card from "@/components/Card";
@@ -13,6 +14,7 @@ import {
   cancelOperation,
   completeOperation,
   createOperation,
+  getAttendance,
   getOperation,
   getOperations,
   getSignups,
@@ -20,6 +22,7 @@ import {
   removeSignup,
   updateOperation,
 } from "@/lib/api";
+import { can } from "@/lib/auth";
 import { formatAvailability, formatDateTime, getInitials } from "@/lib/rbac";
 import styles from "./page.module.css";
 
@@ -83,6 +86,8 @@ function formatScheduleRange(startsAt, endsAt) {
 }
 
 export default function OperationsPage() {
+  const { user } = useAuth();
+  const canCheckAttendance = can("attendance_confirmation", user);
   const [operations, setOperations] = useState([]);
   const [meta, setMeta] = useState({ page: 1, per_page: 10, total: 0, last_page: 1 });
   const [skills, setSkills] = useState([]);
@@ -117,6 +122,7 @@ export default function OperationsPage() {
 
   // Complete / Cancel Confirmation Modal
   const [confirmAction, setConfirmAction] = useState(null); // { type: "complete" | "cancel", operation }
+  const [confirmPendingAttendance, setConfirmPendingAttendance] = useState({ loading: false, count: null });
   const [confirmSaving, setConfirmSaving] = useState(false);
   const [confirmError, setConfirmError] = useState("");
 
@@ -673,6 +679,24 @@ export default function OperationsPage() {
                             onClick={() => {
                               setConfirmError("");
                               setConfirmAction({ type: "complete", operation: op });
+                              if (canCheckAttendance) {
+                                setConfirmPendingAttendance({ loading: true, count: null });
+                                getAttendance({ operation_id: op.id, status: "pending" })
+                                  .then((res) => {
+                                    const pending =
+                                      typeof res?.counts?.pending === "number"
+                                        ? res.counts.pending
+                                        : Array.isArray(res?.data)
+                                          ? res.data.length
+                                          : 0;
+                                    setConfirmPendingAttendance({ loading: false, count: pending });
+                                  })
+                                  .catch(() => {
+                                    setConfirmPendingAttendance({ loading: false, count: null });
+                                  });
+                              } else {
+                                setConfirmPendingAttendance({ loading: false, count: null });
+                              }
                             }}
                           >
                             Complete
@@ -909,6 +933,34 @@ export default function OperationsPage() {
                 {confirmAction.operation.signed_up_count ?? 0} of {confirmAction.operation.volunteer_slots} slots signed up
               </span>
             </div>
+
+            {confirmAction.type === "complete" && (
+              <div
+                className={
+                  confirmPendingAttendance.count > 0 ? styles.pendingWarnBox : styles.pendingInfoBox
+                }
+                role="status"
+              >
+                {confirmPendingAttendance.loading ? (
+                  <span>Checking pending attendance records…</span>
+                ) : typeof confirmPendingAttendance.count === "number" ? (
+                  <>
+                    <strong>
+                      {confirmPendingAttendance.count > 0
+                        ? `${confirmPendingAttendance.count} attendance ${confirmPendingAttendance.count === 1 ? "record is" : "records are"} still pending review`
+                        : "0 attendance records pending review"}
+                    </strong>
+                    <p>
+                      Completing this operation also marks any signed-up volunteers with no attendance record as absent.
+                    </p>
+                  </>
+                ) : (
+                  <p>
+                    Completing this operation marks any signed-up volunteers with no attendance record as absent.
+                  </p>
+                )}
+              </div>
+            )}
 
             {confirmError && (
               <div className={styles.errorBanner} role="alert">

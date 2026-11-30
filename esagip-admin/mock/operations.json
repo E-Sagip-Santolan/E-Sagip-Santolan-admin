@@ -13,6 +13,7 @@
     "remaining_slots": 32,
     "is_full": false,
     "is_signed_up": false,
+    "checkin_code": "482915",
     "safety_reminder": "Wear closed non-slip footwear, bring drinking water, and follow BDRRMC coordinator instructions at all times.",
     "safety_reminder_version": "1.0",
     "skills": [
@@ -27,7 +28,7 @@
     "description": "Coordinate zone marshals, evacuation center registration, and senior/child assistance during the barangay-wide drill.",
     "location": "Santolan Elementary School",
     "starts_at": "2026-11-29T07:00:00+08:00",
-    "ends_at": "2026-11-29T23:59:00+08:00",
+    "ends_at": "2026-11-30T23:59:00+08:00",
     "volunteer_slots": 20,
     "status": "scheduled",
     "display_status": "ongoing",
@@ -35,6 +36,7 @@
     "remaining_slots": 18,
     "is_full": false,
     "is_signed_up": false,
+    "checkin_code": "123456",
     "safety_reminder": "Wear your E-Sagip volunteer vest, keep pathways clear for wheelchairs, and check in with your zone lead.",
     "safety_reminder_version": "1.0",
     "skills": [
@@ -57,6 +59,7 @@
     "remaining_slots": 13,
     "is_full": false,
     "is_signed_up": false,
+    "checkin_code": "739204",
     "safety_reminder": "Wear surgical mask and gloves at medical stations and sanitize hands between patient interactions.",
     "safety_reminder_version": "1.0",
     "skills": [

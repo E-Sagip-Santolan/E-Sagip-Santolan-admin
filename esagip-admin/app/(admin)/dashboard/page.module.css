@@ -139,8 +139,8 @@
 }
 
 .advisory {
-  border-color: #ffd1a6;
-  background: #fffaf5;
+  border-color: #fecaca;
+  background: #fff5f5;
 }
 
 .advisoryRow {
@@ -154,6 +154,18 @@
   min-width: 0;
 }
 
+.advisoryHeading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.advisoryTime {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
 .advisoryCopy h2 {
   margin: 0;
   color: var(--color-text);
@@ -162,7 +174,7 @@
 }
 
 .advisoryLink {
-  color: #c76714;
+  color: #b91c1c;
   font-size: var(--font-size-xs);
   font-weight: 700;
   white-space: nowrap;
@@ -170,6 +182,106 @@
 
 .advisoryLink:hover {
   text-decoration: underline;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.primaryLinkBtn {
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: #ffffff;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 120ms ease;
+}
+
+.primaryLinkBtn:hover {
+  background: var(--color-primary-hover);
+}
+
+.feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.feedback button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.feedbackSuccess {
+  border-color: #bbf7d0;
+  background: var(--color-success-soft);
+  color: #15803d;
+}
+
+.feedbackError {
+  border-color: #fecaca;
+  background: var(--color-danger-soft);
+  color: #b91c1c;
+}
+
+.emptyState {
+  margin: 0;
+  padding: 10px 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.approvalInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.quickApproveBtn {
+  display: inline-flex;
+  height: 30px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border: 1px solid #bbf7d0;
+  border-radius: var(--radius-sm);
+  background: var(--color-success-soft);
+  color: #15803d;
+  cursor: pointer;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 120ms ease;
+}
+
+.quickApproveBtn:hover:not(:disabled) {
+  background: #d5f3e2;
+}
+
+.quickApproveBtn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.quickApproveBtn svg {
+  width: 14px;
+  height: 14px;
 }
 
 .approveAction {

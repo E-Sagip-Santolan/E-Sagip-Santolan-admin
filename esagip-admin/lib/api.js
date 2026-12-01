@@ -1,7 +1,11 @@
+import mockActivityLogsSeed from "@/mock/activity-logs.json";
 import mockAdminsSeed from "@/mock/admins.json";
 import mockAttendanceSeed from "@/mock/attendance.json";
+import mockCommunitySeed from "@/mock/community.json";
+import mockDashboardSeed from "@/mock/dashboard.json";
 import mockHealth from "@/mock/health.json";
 import mockOperationsSeed from "@/mock/operations.json";
+import mockReportsSeed from "@/mock/reports.json";
 import mockSignupsSeed from "@/mock/signups.json";
 import mockSkills from "@/mock/skills.json";
 import mockVolunteersSeed from "@/mock/volunteers.json";
@@ -19,6 +23,11 @@ let mockVolunteers = mockVolunteersSeed.map((item) => ({ ...item, skills: [...it
 let mockAdmins = mockAdminsSeed.map((item) => ({ ...item, permissions: [...item.permissions] }));
 let mockOperations = mockOperationsSeed.map((item) => ({ ...item, skills: [...(item.skills || [])] }));
 let mockAttendance = mockAttendanceSeed.map((item) => ({ ...item }));
+let mockActivityLogs = mockActivityLogsSeed.map((item) => ({ ...item }));
+let mockCommunityItems = (mockCommunitySeed.items || []).map((item) => ({ ...item }));
+let mockEvacuationCenters = (mockCommunitySeed.evacuation_centers || []).map((item) => ({ ...item }));
+let mockEmergencyContacts = (mockCommunitySeed.emergency_contacts || []).map((item) => ({ ...item }));
+let mockPreparednessTips = (mockCommunitySeed.preparedness_tips || []).map((item) => ({ ...item }));
 const mockSignupsByOp = Object.fromEntries(
   Object.entries(mockSignupsSeed).map(([opId, rows]) => [
     opId,
@@ -938,4 +947,810 @@ export async function regenerateCheckinCode(operationId) {
     };
   }
   return apiRequest(`/api/operations/${operationId}/checkin-code/regenerate`, { method: "POST" });
+}
+
+// =========================================================================
+// Phase 5A — Dashboard, Reports, CSV Exports & Activity Logs
+// =========================================================================
+
+function escapeCsvCell(value) {
+  const str = value === null || value === undefined ? "" : String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function buildCsvText(headers, rows) {
+  const lines = [
+    headers.map(escapeCsvCell).join(","),
+    ...rows.map((row) => row.map(escapeCsvCell).join(",")),
+  ];
+  return `\uFEFF${lines.join("\r\n")}`;
+}
+
+function triggerBlobDownload(blob, filename) {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+function extractFilenameFromDisposition(disposition, fallback) {
+  if (!disposition) return fallback;
+  const utf8Match = /filename\*=UTF-8''([^;\n]+)/i.exec(disposition);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].replace(/["']/g, ""));
+    } catch {
+      return fallback;
+    }
+  }
+  const simpleMatch = /filename="?([^";\n]+)"?/i.exec(disposition);
+  return simpleMatch?.[1] || fallback;
+}
+
+async function fetchCsvTextFromApi(path, fallbackFilename) {
+  const apiUrl = getApiBaseUrl();
+  const headers = { Accept: "text/csv, application/json" };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let response;
+  try {
+    response = await fetch(`${apiUrl}${path}`, {
+      method: "GET",
+      headers,
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new ApiError(
+      error instanceof Error ? `Unable to reach the API: ${error.message}` : "Unable to reach the API.",
+      { status: 0 },
+    );
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      redirectToSignInOnUnauthorized();
+    }
+    let message = `Export failed with HTTP ${response.status}.`;
+    try {
+      const payload = await response.json();
+      if (payload?.message) message = payload.message;
+    } catch {
+      // Non-JSON error body
+    }
+    throw new ApiError(message, { status: response.status });
+  }
+
+  const filename = extractFilenameFromDisposition(
+    response.headers.get("content-disposition"),
+    fallbackFilename,
+  );
+  const blob = await response.blob();
+  return { blob, filename };
+}
+
+function parseCsvRows(csvText) {
+  const clean = String(csvText || "").replace(/^\uFEFF/, "");
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (clean[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\r") {
+      if (clean[i + 1] === "\n") i += 1;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else if (ch === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  if (rows.length < 2) return [];
+  const headerKeys = rows[0].map((h) => h.trim());
+  return rows
+    .slice(1)
+    .filter((r) => r.some((val) => String(val || "").trim() !== ""))
+    .map((values, idx) => {
+      const record = { id: idx + 1 };
+      headerKeys.forEach((key, colIdx) => {
+        record[key] = values[colIdx] ?? "";
+      });
+      return record;
+    });
+}
+
+function appendMockActivityLog(action, module, details) {
+  const actor = getMockCurrentUser();
+  const nextId = mockActivityLogs.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+  mockActivityLogs = [
+    {
+      id: nextId,
+      user_id: actor?.id || 1,
+      user_name: actor?.name || "Ramon Cruz",
+      action,
+      module,
+      details,
+      ip_address: "192.0.2.10",
+      created_at: new Date().toISOString(),
+    },
+    ...mockActivityLogs,
+  ];
+}
+
+export async function getDashboard() {
+  if (isMockMode()) {
+    const hydratedOps = mockOperations.map(hydrateMockOperation);
+    const activeOps = hydratedOps.filter(
+      (op) => op.display_status === "scheduled" || op.display_status === "ongoing",
+    );
+    const pendingVolunteers = mockVolunteers.filter((v) => v.status === "pending");
+    const approvedVolunteers = mockVolunteers.filter((v) => v.status === "approved");
+    const confirmedAttendance = mockAttendance.filter((row) => row.status === "confirmed").length;
+
+    const latestPublishedAlert = [...mockCommunityItems]
+      .filter((item) => item.type === "emergency_alert" && item.status === "published")
+      .sort((a, b) => new Date(b.published_at || b.updated_at).getTime() - new Date(a.published_at || a.updated_at).getTime())[0] || null;
+
+    return {
+      data: {
+        ...mockDashboardSeed,
+        active_volunteers: approvedVolunteers.length,
+        active_operations: activeOps.length,
+        pending_approvals: pendingVolunteers.length,
+        confirmed_attendance: confirmedAttendance,
+        operation_readiness: activeOps.slice(0, 5).map((op) => ({
+          id: op.id,
+          title: op.title,
+          signed_up_count: op.signed_up_count,
+          volunteer_slots: op.volunteer_slots,
+        })),
+        approval_queue: pendingVolunteers.slice(0, 5).map((v) => ({
+          id: v.id,
+          name: v.name,
+          created_at: v.created_at,
+          skills: v.skills || [],
+        })),
+        operations_status: activeOps.slice(0, 5).map((op) => ({
+          id: op.id,
+          title: op.title,
+          starts_at: op.starts_at,
+          status: op.status,
+          display_status: op.display_status,
+        })),
+        latest_alert: latestPublishedAlert
+          ? {
+              id: latestPublishedAlert.id,
+              title: latestPublishedAlert.title,
+              body: latestPublishedAlert.body,
+              published_at: latestPublishedAlert.published_at || latestPublishedAlert.updated_at,
+            }
+          : null,
+      },
+      message: "OK",
+    };
+  }
+  return apiRequest("/api/admin/dashboard");
+}
+
+export async function getOperationPerformance() {
+  if (isMockMode()) {
+    const hydratedOps = mockOperations.map(hydrateMockOperation);
+    if (!hydratedOps.length) {
+      return { data: mockReportsSeed.map((row) => ({ ...row })), message: "OK" };
+    }
+    const rows = hydratedOps.map((op) => {
+      const signedUp = op.signed_up_count;
+      const capacity = op.volunteer_slots;
+      const fillRate = capacity > 0 ? Math.round((signedUp / capacity) * 1000) / 10 : 0;
+      return {
+        id: op.id,
+        title: op.title,
+        status: op.status,
+        display_status: op.display_status,
+        signed_up: signedUp,
+        capacity,
+        fill_rate: fillRate,
+      };
+    });
+    return { data: rows, message: "OK" };
+  }
+  return apiRequest("/api/admin/reports/operations");
+}
+
+export async function getPrintableRoster() {
+  if (isMockMode()) {
+    const approved = mockVolunteers.filter((v) => v.status === "approved");
+    return {
+      data: approved.map((v) => ({
+        id: v.id,
+        name: v.name,
+        email: v.email,
+        contact_number: v.contact_number,
+        address_area: v.address_area,
+        availability: v.availability,
+        skills: (v.skills || []).map((s) => s.name).join("; "),
+        training: v.training || "",
+      })),
+      message: "OK",
+    };
+  }
+
+  const { blob } = await fetchCsvTextFromApi("/api/admin/reports/roster.csv", "volunteer-roster.csv");
+  const csvText = await blob.text();
+  return {
+    data: parseCsvRows(csvText),
+    message: "OK",
+  };
+}
+
+export async function downloadRosterCsv() {
+  if (isMockMode()) {
+    const approved = mockVolunteers.filter((v) => v.status === "approved");
+    const csv = buildCsvText(
+      ["name", "email", "contact_number", "address_area", "availability", "skills", "training"],
+      approved.map((v) => [
+        v.name,
+        v.email,
+        v.contact_number,
+        v.address_area,
+        v.availability,
+        (v.skills || []).map((s) => s.name).join("; "),
+        v.training || "",
+      ]),
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    triggerBlobDownload(blob, "volunteer-roster.csv");
+    appendMockActivityLog("report_exported", "Reports", "Exported volunteer roster CSV.");
+    return { filename: "volunteer-roster.csv" };
+  }
+
+  const { blob, filename } = await fetchCsvTextFromApi("/api/admin/reports/roster.csv", "volunteer-roster.csv");
+  triggerBlobDownload(blob, filename);
+  return { filename };
+}
+
+export async function downloadOperationsCsv() {
+  if (isMockMode()) {
+    const hydratedOps = mockOperations.map(hydrateMockOperation);
+    const csv = buildCsvText(
+      ["title", "location", "starts_at", "status", "slots", "signed_up", "confirmed_attendance", "fill_rate"],
+      hydratedOps.map((op) => {
+        const confirmed = mockAttendance.filter(
+          (row) => String(row.operation_id) === String(op.id) && row.status === "confirmed",
+        ).length;
+        const rate = op.volunteer_slots > 0 ? Math.round((op.signed_up_count / op.volunteer_slots) * 1000) / 10 : 0;
+        return [
+          op.title,
+          op.location,
+          op.starts_at,
+          op.display_status,
+          op.volunteer_slots,
+          op.signed_up_count,
+          confirmed,
+          `${rate}%`,
+        ];
+      }),
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    triggerBlobDownload(blob, "operations-report.csv");
+    appendMockActivityLog("report_exported", "Reports", "Exported operations report CSV.");
+    return { filename: "operations-report.csv" };
+  }
+
+  const { blob, filename } = await fetchCsvTextFromApi("/api/admin/reports/operations.csv", "operations-report.csv");
+  triggerBlobDownload(blob, filename);
+  return { filename };
+}
+
+function filterMockActivityLogs(params = {}) {
+  const { module, search, date_from: dateFrom, date_to: dateTo, year } = params;
+  let rows = [...mockActivityLogs];
+
+  if (module && String(module).trim() !== "") {
+    const target = String(module).trim().toLowerCase();
+    rows = rows.filter((row) => String(row.module || "").toLowerCase() === target);
+  }
+  if (search && String(search).trim() !== "") {
+    const q = String(search).trim().toLowerCase();
+    rows = rows.filter(
+      (row) =>
+        String(row.action || "").toLowerCase().includes(q) ||
+        String(row.details || "").toLowerCase().includes(q) ||
+        String(row.user_name || "").toLowerCase().includes(q),
+    );
+  }
+  if (dateFrom) {
+    const startMs = new Date(`${dateFrom}T00:00:00+08:00`).getTime();
+    if (!Number.isNaN(startMs)) {
+      rows = rows.filter((row) => new Date(row.created_at).getTime() >= startMs);
+    }
+  }
+  if (dateTo) {
+    const endMs = new Date(`${dateTo}T23:59:59.999+08:00`).getTime();
+    if (!Number.isNaN(endMs)) {
+      rows = rows.filter((row) => new Date(row.created_at).getTime() <= endMs);
+    }
+  }
+  if (year) {
+    const targetYear = Number(year);
+    if (!Number.isNaN(targetYear)) {
+      rows = rows.filter((row) => new Date(row.created_at).getFullYear() === targetYear);
+    }
+  }
+
+  rows.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime() || b.id - a.id);
+  return rows;
+}
+
+export async function getActivityLogs(params = {}) {
+  if (isMockMode()) {
+    if (params.date_from && params.date_to && params.date_to < params.date_from) {
+      throw new ApiError("The end date must be on or after the start date.", {
+        status: 422,
+        errors: { date_to: ["The date to must be a date after or equal to date from."] },
+      });
+    }
+    const filtered = filterMockActivityLogs(params);
+    const perPage = 20;
+    const total = filtered.length;
+    const lastPage = Math.max(1, Math.ceil(total / perPage));
+    const safePage = Math.min(lastPage, Math.max(1, Number(params.page) || 1));
+    const start = (safePage - 1) * perPage;
+    return {
+      data: filtered.slice(start, start + perPage),
+      meta: { page: safePage, per_page: perPage, total, last_page: lastPage },
+      message: "OK",
+    };
+  }
+  return apiRequest(`/api/admin/activity-logs${buildQuery(params)}`);
+}
+
+export async function downloadActivityLogsCsv(params = {}) {
+  const filterParams = {
+    module: params.module,
+    search: params.search,
+    date_from: params.date_from,
+    date_to: params.date_to,
+    year: params.year,
+  };
+  if (isMockMode()) {
+    const filtered = filterMockActivityLogs(filterParams);
+    const csv = buildCsvText(
+      ["created_at", "user_name", "action", "module", "details", "ip_address"],
+      filtered.map((row) => [
+        row.created_at,
+        row.user_name,
+        row.action,
+        row.module,
+        row.details || "",
+        row.ip_address || "",
+      ]),
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    triggerBlobDownload(blob, "activity-logs.csv");
+    appendMockActivityLog("report_exported", "Reports", "Exported activity logs CSV.");
+    return { filename: "activity-logs.csv" };
+  }
+
+  const { blob, filename } = await fetchCsvTextFromApi(
+    `/api/admin/activity-logs.csv${buildQuery(filterParams)}`,
+    "activity-logs.csv",
+  );
+  triggerBlobDownload(blob, filename);
+  return { filename };
+}
+
+// =========================================================================
+// Phase 5B — Community Items, Evacuation Centers, Emergency Contacts & Tips
+// =========================================================================
+
+export async function getCommunityItems(params = {}) {
+  if (isMockMode()) {
+    const { type, status, page = 1 } = params;
+    let list = [...mockCommunityItems];
+    if (type) list = list.filter((item) => item.type === type);
+    if (status) list = list.filter((item) => item.status === status);
+    list.sort((a, b) => new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime());
+
+    const perPage = 10;
+    const total = list.length;
+    const lastPage = Math.max(1, Math.ceil(total / perPage));
+    const safePage = Math.min(lastPage, Math.max(1, Number(page) || 1));
+    const start = (safePage - 1) * perPage;
+
+    return {
+      data: list.slice(start, start + perPage),
+      meta: { page: safePage, per_page: perPage, total, last_page: lastPage },
+      message: "OK",
+    };
+  }
+  return apiRequest(`/api/admin/community-items${buildQuery(params)}`);
+}
+
+export async function createCommunityItem({ type, title, body }) {
+  if (isMockMode()) {
+    const errors = {};
+    if (!["announcement", "advisory", "emergency_alert"].includes(type)) {
+      errors.type = ["Select a valid community item type."];
+    }
+    const cleanTitle = String(title || "").trim();
+    const cleanBody = String(body || "").trim();
+    if (!cleanTitle) errors.title = ["The title field is required."];
+    else if (cleanTitle.length > 150) errors.title = ["The title must not exceed 150 characters."];
+    if (!cleanBody) errors.body = ["The message body is required."];
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+
+    const actor = getMockCurrentUser();
+    const now = new Date().toISOString();
+    const nextId = mockCommunityItems.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+    const created = {
+      id: nextId,
+      type,
+      title: cleanTitle,
+      body: cleanBody,
+      status: "draft",
+      published_by: null,
+      published_by_name: actor?.name || "Ramon Cruz",
+      published_at: null,
+      created_at: now,
+      updated_at: now,
+    };
+    mockCommunityItems = [created, ...mockCommunityItems];
+    appendMockActivityLog("community_created", "Community", `Created draft ${type}: ${cleanTitle}.`);
+    return { data: { ...created }, message: "Community item saved as draft." };
+  }
+  return apiRequest("/api/admin/community-items", {
+    method: "POST",
+    body: {
+      type,
+      title: String(title || "").trim(),
+      body: String(body || "").trim(),
+    },
+  });
+}
+
+export async function updateCommunityItem(id, { type, title, body }) {
+  if (isMockMode()) {
+    const item = mockCommunityItems.find((row) => String(row.id) === String(id));
+    if (!item) throw new ApiError("Not found.", { status: 404 });
+    if (item.status === "archived") {
+      throw new ApiError("Archived community items cannot be edited.", { status: 409 });
+    }
+    const errors = {};
+    if (type !== undefined && !["announcement", "advisory", "emergency_alert"].includes(type)) {
+      errors.type = ["Select a valid community item type."];
+    }
+    if (title !== undefined) {
+      const cleanTitle = String(title || "").trim();
+      if (!cleanTitle) errors.title = ["The title field is required."];
+      else if (cleanTitle.length > 150) errors.title = ["The title must not exceed 150 characters."];
+    }
+    if (body !== undefined && !String(body || "").trim()) {
+      errors.body = ["The message body is required."];
+    }
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+    if (type !== undefined) item.type = type;
+    if (title !== undefined) item.title = String(title).trim();
+    if (body !== undefined) item.body = String(body).trim();
+    item.updated_at = new Date().toISOString();
+    appendMockActivityLog("content_updated", "Community", `Updated community item: ${item.title}.`);
+    return { data: { ...item }, message: "Community item updated." };
+  }
+  return apiRequest(`/api/admin/community-items/${id}`, {
+    method: "PUT",
+    body: {
+      ...(type !== undefined ? { type } : {}),
+      ...(title !== undefined ? { title: String(title).trim() } : {}),
+      ...(body !== undefined ? { body: String(body).trim() } : {}),
+    },
+  });
+}
+
+export async function publishCommunityItem(id) {
+  if (isMockMode()) {
+    const item = mockCommunityItems.find((row) => String(row.id) === String(id));
+    if (!item) throw new ApiError("Not found.", { status: 404 });
+    const actor = getMockCurrentUser();
+    const now = new Date().toISOString();
+    item.status = "published";
+    item.published_by = actor?.id || 1;
+    item.published_by_name = actor?.name || "Ramon Cruz";
+    item.published_at = now;
+    item.updated_at = now;
+    appendMockActivityLog("community_published", "Community", `Published ${item.type}: ${item.title}.`);
+    return { data: { ...item }, message: "Community item published." };
+  }
+  return apiRequest(`/api/admin/community-items/${id}/publish`, { method: "POST" });
+}
+
+export async function archiveCommunityItem(id) {
+  if (isMockMode()) {
+    const item = mockCommunityItems.find((row) => String(row.id) === String(id));
+    if (!item) throw new ApiError("Not found.", { status: 404 });
+    item.status = "archived";
+    item.updated_at = new Date().toISOString();
+    appendMockActivityLog("community_archived", "Community", `Archived community item: ${item.title}.`);
+    return { data: { ...item }, message: "Community item archived." };
+  }
+  return apiRequest(`/api/admin/community-items/${id}/archive`, { method: "POST" });
+}
+
+// Evacuation Centers CRUD
+export async function getEvacuationCenters() {
+  if (isMockMode()) {
+    return { data: mockEvacuationCenters.map((row) => ({ ...row })), message: "OK" };
+  }
+  return apiRequest("/api/admin/evacuation-centers");
+}
+
+export async function createEvacuationCenter({ name, address, notes = "" }) {
+  if (isMockMode()) {
+    const errors = {};
+    const cleanName = String(name || "").trim();
+    const cleanAddress = String(address || "").trim();
+    if (!cleanName) errors.name = ["Center name is required."];
+    if (!cleanAddress) errors.address = ["Address is required."];
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+    const nextId = mockEvacuationCenters.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+    const created = {
+      id: nextId,
+      name: cleanName,
+      address: cleanAddress,
+      notes: String(notes || "").trim() || null,
+      updated_at: new Date().toISOString(),
+    };
+    mockEvacuationCenters = [created, ...mockEvacuationCenters];
+    appendMockActivityLog("community_created", "Community", `Added evacuation center: ${cleanName}.`);
+    return { data: { ...created }, message: "Evacuation center added." };
+  }
+  return apiRequest("/api/admin/evacuation-centers", {
+    method: "POST",
+    body: {
+      name: String(name || "").trim(),
+      address: String(address || "").trim(),
+      notes: String(notes || "").trim() || null,
+    },
+  });
+}
+
+export async function updateEvacuationCenter(id, { name, address, notes = "" }) {
+  if (isMockMode()) {
+    const item = mockEvacuationCenters.find((row) => String(row.id) === String(id));
+    if (!item) throw new ApiError("Not found.", { status: 404 });
+    const errors = {};
+    const cleanName = String(name || "").trim();
+    const cleanAddress = String(address || "").trim();
+    if (!cleanName) errors.name = ["Center name is required."];
+    if (!cleanAddress) errors.address = ["Address is required."];
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+    item.name = cleanName;
+    item.address = cleanAddress;
+    item.notes = String(notes || "").trim() || null;
+    item.updated_at = new Date().toISOString();
+    appendMockActivityLog("content_updated", "Community", `Updated evacuation center: ${cleanName}.`);
+    return { data: { ...item }, message: "Evacuation center updated." };
+  }
+  return apiRequest(`/api/admin/evacuation-centers/${id}`, {
+    method: "PUT",
+    body: {
+      name: String(name || "").trim(),
+      address: String(address || "").trim(),
+      notes: String(notes || "").trim() || null,
+    },
+  });
+}
+
+export async function deleteEvacuationCenter(id) {
+  if (isMockMode()) {
+    const idx = mockEvacuationCenters.findIndex((row) => String(row.id) === String(id));
+    if (idx === -1) throw new ApiError("Not found.", { status: 404 });
+    const [removed] = mockEvacuationCenters.splice(idx, 1);
+    appendMockActivityLog("content_deleted", "Community", `Deleted evacuation center: ${removed.name}.`);
+    return { data: { id: removed.id }, message: "Evacuation center deleted." };
+  }
+  return apiRequest(`/api/admin/evacuation-centers/${id}`, { method: "DELETE" });
+}
+
+// Emergency Contacts CRUD
+export async function getEmergencyContacts() {
+  if (isMockMode()) {
+    return { data: mockEmergencyContacts.map((row) => ({ ...row })), message: "OK" };
+  }
+  return apiRequest("/api/admin/emergency-contacts");
+}
+
+export async function createEmergencyContact({ name, phone_number, category = "" }) {
+  if (isMockMode()) {
+    const errors = {};
+    const cleanName = String(name || "").trim();
+    const cleanPhone = String(phone_number || "").trim();
+    if (!cleanName) errors.name = ["Contact name is required."];
+    if (!cleanPhone) errors.phone_number = ["Phone number is required."];
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+    const nextId = mockEmergencyContacts.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+    const created = {
+      id: nextId,
+      name: cleanName,
+      phone_number: cleanPhone,
+      category: String(category || "").trim() || null,
+      updated_at: new Date().toISOString(),
+    };
+    mockEmergencyContacts = [created, ...mockEmergencyContacts];
+    appendMockActivityLog("community_created", "Community", `Added emergency contact: ${cleanName}.`);
+    return { data: { ...created }, message: "Emergency contact added." };
+  }
+  return apiRequest("/api/admin/emergency-contacts", {
+    method: "POST",
+    body: {
+      name: String(name || "").trim(),
+      phone_number: String(phone_number || "").trim(),
+      category: String(category || "").trim() || null,
+    },
+  });
+}
+
+export async function updateEmergencyContact(id, { name, phone_number, category = "" }) {
+  if (isMockMode()) {
+    const item = mockEmergencyContacts.find((row) => String(row.id) === String(id));
+    if (!item) throw new ApiError("Not found.", { status: 404 });
+    const errors = {};
+    const cleanName = String(name || "").trim();
+    const cleanPhone = String(phone_number || "").trim();
+    if (!cleanName) errors.name = ["Contact name is required."];
+    if (!cleanPhone) errors.phone_number = ["Phone number is required."];
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+    item.name = cleanName;
+    item.phone_number = cleanPhone;
+    item.category = String(category || "").trim() || null;
+    item.updated_at = new Date().toISOString();
+    appendMockActivityLog("content_updated", "Community", `Updated emergency contact: ${cleanName}.`);
+    return { data: { ...item }, message: "Emergency contact updated." };
+  }
+  return apiRequest(`/api/admin/emergency-contacts/${id}`, {
+    method: "PUT",
+    body: {
+      name: String(name || "").trim(),
+      phone_number: String(phone_number || "").trim(),
+      category: String(category || "").trim() || null,
+    },
+  });
+}
+
+export async function deleteEmergencyContact(id) {
+  if (isMockMode()) {
+    const idx = mockEmergencyContacts.findIndex((row) => String(row.id) === String(id));
+    if (idx === -1) throw new ApiError("Not found.", { status: 404 });
+    const [removed] = mockEmergencyContacts.splice(idx, 1);
+    appendMockActivityLog("content_deleted", "Community", `Deleted emergency contact: ${removed.name}.`);
+    return { data: { id: removed.id }, message: "Emergency contact deleted." };
+  }
+  return apiRequest(`/api/admin/emergency-contacts/${id}`, { method: "DELETE" });
+}
+
+// Preparedness Tips CRUD
+export async function getPreparednessTips() {
+  if (isMockMode()) {
+    return { data: mockPreparednessTips.map((row) => ({ ...row })), message: "OK" };
+  }
+  return apiRequest("/api/admin/preparedness-tips");
+}
+
+export async function createPreparednessTip({ title, body, source = "" }) {
+  if (isMockMode()) {
+    const errors = {};
+    const cleanTitle = String(title || "").trim();
+    const cleanBody = String(body || "").trim();
+    if (!cleanTitle) errors.title = ["Tip title is required."];
+    if (!cleanBody) errors.body = ["Tip body is required."];
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+    const nextId = mockPreparednessTips.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+    const created = {
+      id: nextId,
+      title: cleanTitle,
+      body: cleanBody,
+      source: String(source || "").trim() || null,
+      updated_at: new Date().toISOString(),
+    };
+    mockPreparednessTips = [created, ...mockPreparednessTips];
+    appendMockActivityLog("community_created", "Community", `Added preparedness tip: ${cleanTitle}.`);
+    return { data: { ...created }, message: "Preparedness tip added." };
+  }
+  return apiRequest("/api/admin/preparedness-tips", {
+    method: "POST",
+    body: {
+      title: String(title || "").trim(),
+      body: String(body || "").trim(),
+      source: String(source || "").trim() || null,
+    },
+  });
+}
+
+export async function updatePreparednessTip(id, { title, body, source = "" }) {
+  if (isMockMode()) {
+    const item = mockPreparednessTips.find((row) => String(row.id) === String(id));
+    if (!item) throw new ApiError("Not found.", { status: 404 });
+    const errors = {};
+    const cleanTitle = String(title || "").trim();
+    const cleanBody = String(body || "").trim();
+    if (!cleanTitle) errors.title = ["Tip title is required."];
+    if (!cleanBody) errors.body = ["Tip body is required."];
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+    item.title = cleanTitle;
+    item.body = cleanBody;
+    item.source = String(source || "").trim() || null;
+    item.updated_at = new Date().toISOString();
+    appendMockActivityLog("content_updated", "Community", `Updated preparedness tip: ${cleanTitle}.`);
+    return { data: { ...item }, message: "Preparedness tip updated." };
+  }
+  return apiRequest(`/api/admin/preparedness-tips/${id}`, {
+    method: "PUT",
+    body: {
+      title: String(title || "").trim(),
+      body: String(body || "").trim(),
+      source: String(source || "").trim() || null,
+    },
+  });
+}
+
+export async function deletePreparednessTip(id) {
+  if (isMockMode()) {
+    const idx = mockPreparednessTips.findIndex((row) => String(row.id) === String(id));
+    if (idx === -1) throw new ApiError("Not found.", { status: 404 });
+    const [removed] = mockPreparednessTips.splice(idx, 1);
+    appendMockActivityLog("content_deleted", "Community", `Deleted preparedness tip: ${removed.title}.`);
+    return { data: { id: removed.id }, message: "Preparedness tip deleted." };
+  }
+  return apiRequest(`/api/admin/preparedness-tips/${id}`, { method: "DELETE" });
 }

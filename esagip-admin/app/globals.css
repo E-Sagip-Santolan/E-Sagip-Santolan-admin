@@ -74,3 +74,12 @@ button {
 ::selection {
   background: var(--color-primary-soft);
 }
+
+@media print {
+  body {
+    background: #ffffff;
+    color: #0f172a;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

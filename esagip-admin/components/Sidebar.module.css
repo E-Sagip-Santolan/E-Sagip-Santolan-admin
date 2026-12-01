@@ -208,3 +208,9 @@
     border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   }
 }
+
+@media print {
+  .sidebar {
+    display: none;
+  }
+}

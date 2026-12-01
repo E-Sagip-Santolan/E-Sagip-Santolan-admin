@@ -106,3 +106,51 @@ test("mock attendance fixture matches Phase 4 AdminAttendanceResource contract",
     assert.ok(["pending", "confirmed", "rejected", "absent"].includes(row.status));
   }
 });
+
+const dashboard = require("../mock/dashboard.json");
+const reports = require("../mock/reports.json");
+const activityLogs = require("../mock/activity-logs.json");
+const community = require("../mock/community.json");
+
+test("mock Phase 5 fixtures match Dashboard, Reports, Activity Logs, and Community contracts", () => {
+  assert.equal(typeof dashboard.active_volunteers, "number");
+  assert.equal(typeof dashboard.active_operations, "number");
+  assert.equal(typeof dashboard.pending_approvals, "number");
+  assert.equal(typeof dashboard.confirmed_attendance, "number");
+  assert.ok(Array.isArray(dashboard.operation_readiness));
+  assert.ok(Array.isArray(dashboard.approval_queue));
+  assert.ok(Array.isArray(dashboard.operations_status));
+  assert.ok(dashboard.latest_alert && typeof dashboard.latest_alert.title === "string");
+
+  assert.ok(Array.isArray(reports) && reports.length >= 3);
+  for (const row of reports) {
+    assert.equal(typeof row.id, "number");
+    assert.equal(typeof row.title, "string");
+    assert.equal(typeof row.signed_up, "number");
+    assert.equal(typeof row.capacity, "number");
+    assert.equal(typeof row.fill_rate, "number");
+  }
+
+  assert.ok(Array.isArray(activityLogs) && activityLogs.length >= 20);
+  const years = new Set(activityLogs.map((log) => new Date(log.created_at).getFullYear()));
+  assert.ok(years.size >= 2, `Expected logs spanning at least 2 years, got ${[...years].join(", ")}`);
+  for (const log of activityLogs) {
+    assert.equal(typeof log.id, "number");
+    assert.equal(typeof log.user_name, "string");
+    assert.equal(typeof log.action, "string");
+    assert.equal(typeof log.module, "string");
+    assert.equal(typeof log.ip_address, "string");
+    assert.equal(typeof log.created_at, "string");
+  }
+
+  assert.ok(Array.isArray(community.items) && community.items.length >= 3);
+  for (const item of community.items) {
+    assert.ok(["announcement", "advisory", "emergency_alert"].includes(item.type));
+    assert.ok(["draft", "published", "archived"].includes(item.status));
+    assert.equal(typeof item.title, "string");
+    assert.equal(typeof item.body, "string");
+  }
+  assert.ok(Array.isArray(community.evacuation_centers) && community.evacuation_centers.length >= 3);
+  assert.ok(Array.isArray(community.emergency_contacts) && community.emergency_contacts.length >= 1);
+  assert.ok(Array.isArray(community.preparedness_tips) && community.preparedness_tips.length >= 3);
+});

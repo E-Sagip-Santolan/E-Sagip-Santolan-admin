@@ -1,0 +1,327 @@
+.page {
+  display: grid;
+  gap: 18px;
+}
+
+.screenOnly {
+  display: grid;
+  gap: 18px;
+}
+
+.headerRow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.headerRow h1 {
+  margin: 0;
+  font-size: var(--font-size-2xl);
+  letter-spacing: -0.03em;
+}
+
+.headerRow p {
+  margin: 6px 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.btnIcon {
+  width: 15px;
+  height: 15px;
+}
+
+.feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.feedback button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.feedbackSuccess {
+  border-color: #bbf7d0;
+  background: var(--color-success-soft);
+  color: #15803d;
+}
+
+.feedbackError {
+  border-color: #fecaca;
+  background: var(--color-danger-soft);
+  color: #b91c1c;
+}
+
+.exportStack {
+  display: grid;
+  gap: 12px;
+}
+
+.exportRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.exportIcon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: var(--radius-md);
+}
+
+.exportIcon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.blue {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.orange {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.exportCopy {
+  flex: 1;
+  min-width: 0;
+}
+
+.exportCopy h2 {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: 700;
+}
+
+.exportCopy p {
+  margin: 4px 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.exportActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.opTitle {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.fillCell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 140px;
+}
+
+.fillTrack {
+  flex: 1;
+  height: 7px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: #edf1f7;
+}
+
+.fillTrack i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-primary);
+}
+
+.fillPct {
+  min-width: 40px;
+  text-align: right;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.loadingState {
+  margin: 0;
+  padding: 16px 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+/* Printable Roster Sheet — hidden on screen, sole output in print */
+.printSheet {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .headerRow,
+  .exportRow {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .exportActions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+}
+
+@media print {
+  .screenOnly {
+    display: none;
+  }
+
+  .printSheet {
+    display: block;
+    width: 100%;
+    color: #0f172a;
+    background: #ffffff;
+    font-size: 11px;
+  }
+
+  .printHeader {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid #0f172a;
+  }
+
+  .printEyebrow {
+    margin: 0 0 3px;
+    color: #475569;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+
+  .printTitle {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+
+  .printSub {
+    margin: 4px 0 0;
+    color: #475569;
+    font-size: 10px;
+  }
+
+  .printMeta {
+    text-align: right;
+    font-size: 10px;
+    line-height: 1.55;
+    color: #334155;
+  }
+
+  .printSummaryGrid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin: 14px 0;
+  }
+
+  .printSummaryGrid > div {
+    padding: 8px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #f8fafc;
+  }
+
+  .printSummaryGrid span {
+    display: block;
+    color: #475569;
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+  }
+
+  .printSummaryGrid strong {
+    display: block;
+    margin-top: 2px;
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  .printTable {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 8px;
+  }
+
+  .printTable th {
+    padding: 7px 8px;
+    background: #0f172a;
+    color: #ffffff;
+    text-align: left;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .printTable td {
+    padding: 7px 8px;
+    border-bottom: 1px solid #cbd5e1;
+    vertical-align: top;
+    font-size: 10px;
+  }
+
+  .printTable tbody tr:nth-child(even) {
+    background: #f8fafc;
+  }
+
+  .printEmail {
+    color: #64748b;
+    font-size: 9px;
+  }
+
+  .printEmpty {
+    text-align: center;
+    padding: 18px;
+    color: #64748b;
+  }
+
+  .printFooter {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+    margin-top: 24px;
+    page-break-inside: avoid;
+  }
+
+  .printFooter span {
+    display: block;
+    color: #475569;
+    font-size: 9px;
+    font-weight: 700;
+  }
+
+  .sigLine {
+    height: 22px;
+    border-bottom: 1px solid #94a3b8;
+    margin-bottom: 5px;
+  }
+
+  .printFooter strong {
+    font-size: 10px;
+  }
+}

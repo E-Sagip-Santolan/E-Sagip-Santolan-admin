@@ -169,3 +169,9 @@
     gap: 6px;
   }
 }
+
+@media print {
+  .header {
+    display: none;
+  }
+}

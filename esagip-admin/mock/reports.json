@@ -1,0 +1,29 @@
+[
+  {
+    "id": 1,
+    "title": "Flood Relief Distribution",
+    "status": "scheduled",
+    "display_status": "scheduled",
+    "signed_up": 3,
+    "capacity": 35,
+    "fill_rate": 8.6
+  },
+  {
+    "id": 2,
+    "title": "Community Evacuation Drill",
+    "status": "scheduled",
+    "display_status": "scheduled",
+    "signed_up": 3,
+    "capacity": 50,
+    "fill_rate": 6
+  },
+  {
+    "id": 3,
+    "title": "Post-Flood Medical Mission",
+    "status": "completed",
+    "display_status": "completed",
+    "signed_up": 2,
+    "capacity": 25,
+    "fill_rate": 8
+  }
+]

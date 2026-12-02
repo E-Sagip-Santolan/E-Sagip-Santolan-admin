@@ -3,6 +3,10 @@
   gap: 18px;
 }
 
+.page > * {
+  min-width: 0;
+}
+
 .headerRow {
   display: flex;
   flex-wrap: wrap;

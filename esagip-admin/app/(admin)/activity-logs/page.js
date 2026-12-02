@@ -35,6 +35,12 @@ function getModuleVariant(mod) {
   return "neutral";
 }
 
+function formatModuleLabel(mod) {
+  const raw = String(mod || "").trim();
+  if (!raw) return "General";
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
 function formatActionLabel(action) {
   return String(action || "—").replace(/_/g, " ");
 }
@@ -168,7 +174,7 @@ export default function ActivityLogsPage() {
     {
       key: "module",
       label: "Module",
-      render: (value) => <Badge variant={getModuleVariant(value)}>{value || "General"}</Badge>,
+      render: (value) => <Badge variant={getModuleVariant(value)}>{formatModuleLabel(value)}</Badge>,
     },
     {
       key: "ip_address",

@@ -13,6 +13,10 @@
   backdrop-filter: blur(12px);
 }
 
+.heading {
+  min-width: 0;
+}
+
 .heading span {
   display: block;
   margin-bottom: 3px;
@@ -133,9 +137,14 @@
   color: var(--color-text);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .header {
     padding: 12px 20px;
+    gap: 12px;
+  }
+
+  .search {
+    width: min(210px, 28vw);
   }
 }
 

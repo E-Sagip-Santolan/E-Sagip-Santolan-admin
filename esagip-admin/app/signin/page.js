@@ -7,7 +7,10 @@ import { useAuth } from "@/components/AuthProvider";
 import Button from "@/components/Button";
 import Input from "@/components/Input";
 import { isMockMode } from "@/lib/api";
+import { consumeAuthNotice } from "@/lib/auth";
 import styles from "./page.module.css";
+
+const INACTIVITY_FALLBACK_MESSAGE = "You were signed out after 30 minutes of inactivity.";
 
 export default function SignInPage() {
   const { user, loading, login } = useAuth();
@@ -16,7 +19,18 @@ export default function SignInPage() {
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState("");
+  const [notice, setNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const storedNotice = consumeAuthNotice();
+    const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const reasonNotice = params?.get("reason") === "inactivity" ? INACTIVITY_FALLBACK_MESSAGE : "";
+    const resolvedNotice = storedNotice || reasonNotice;
+    if (resolvedNotice) {
+      Promise.resolve().then(() => setNotice(resolvedNotice));
+    }
+  }, []);
 
   useEffect(() => {
     if (!loading && user) {
@@ -27,6 +41,7 @@ export default function SignInPage() {
   async function handleSubmit(event) {
     event.preventDefault();
     setFormError("");
+    setNotice("");
     setFieldErrors({});
 
     const nextErrors = {};
@@ -109,6 +124,12 @@ export default function SignInPage() {
           <p className={styles.cardSubtitle}>
             Sign in with your authorized E-Sagip administrator account.
           </p>
+
+          {notice && !formError && (
+            <div className={styles.notice} role="status">
+              {notice}
+            </div>
+          )}
 
           {formError && (
             <div className={styles.alert} role="alert">

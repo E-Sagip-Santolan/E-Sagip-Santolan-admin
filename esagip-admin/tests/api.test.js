@@ -154,3 +154,18 @@ test("mock Phase 5 fixtures match Dashboard, Reports, Activity Logs, and Communi
   assert.ok(Array.isArray(community.emergency_contacts) && community.emergency_contacts.length >= 1);
   assert.ok(Array.isArray(community.preparedness_tips) && community.preparedness_tips.length >= 3);
 });
+
+const fs = require("node:fs");
+const path = require("node:path");
+
+test("AuthGuard configures 30-minute inactivity timeout and required activity events", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "components", "AuthGuard.js"), "utf8");
+  assert.ok(source.includes("30 * 60 * 1000"), "Expected 30-minute timeout constant");
+  assert.ok(
+    source.includes("You were signed out after 30 minutes of inactivity."),
+    "Expected exact inactivity sign-out message",
+  );
+  for (const evt of ["mousemove", "keydown", "click", "scroll"]) {
+    assert.ok(source.includes(`"${evt}"`), `Missing activity listener for ${evt}`);
+  }
+});

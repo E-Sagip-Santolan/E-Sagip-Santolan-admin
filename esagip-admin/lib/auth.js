@@ -1,6 +1,33 @@
 import { hasPermission } from "@/lib/rbac";
 
 const SESSION_STORAGE_KEY = "esagip_admin_session";
+const AUTH_NOTICE_STORAGE_KEY = "esagip_admin_auth_notice";
+
+export function setAuthNotice(message) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!message) {
+      window.sessionStorage.removeItem(AUTH_NOTICE_STORAGE_KEY);
+      return;
+    }
+    window.sessionStorage.setItem(AUTH_NOTICE_STORAGE_KEY, String(message));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function consumeAuthNotice() {
+  if (typeof window === "undefined") return "";
+  try {
+    const message = window.sessionStorage.getItem(AUTH_NOTICE_STORAGE_KEY) || "";
+    if (message) {
+      window.sessionStorage.removeItem(AUTH_NOTICE_STORAGE_KEY);
+    }
+    return message;
+  } catch {
+    return "";
+  }
+}
 
 function normalizeUser(user) {
   if (!user || typeof user !== "object") return null;

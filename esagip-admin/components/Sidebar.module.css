@@ -138,7 +138,7 @@
   font-weight: 600;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .sidebar {
     width: 72px;
   }

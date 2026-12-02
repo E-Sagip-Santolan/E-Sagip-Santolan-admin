@@ -135,15 +135,19 @@ export function AuthProvider({ children }) {
     return nextUser;
   }, [refreshPendingCount]);
 
+  const clearLocalSession = useCallback(() => {
+    clearSession();
+    setUser(null);
+    setPendingVolunteerCount(null);
+  }, []);
+
   const signOut = useCallback(async () => {
     try {
       await apiLogout();
     } finally {
-      clearSession();
-      setUser(null);
-      setPendingVolunteerCount(null);
+      clearLocalSession();
     }
-  }, []);
+  }, [clearLocalSession]);
 
   const value = useMemo(
     () => ({
@@ -154,6 +158,7 @@ export function AuthProvider({ children }) {
       refreshPendingCount,
       login,
       signOut,
+      clearLocalSession,
       refreshUser,
     }),
     [
@@ -163,6 +168,7 @@ export function AuthProvider({ children }) {
       refreshPendingCount,
       login,
       signOut,
+      clearLocalSession,
       refreshUser,
     ],
   );

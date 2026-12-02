@@ -8,6 +8,7 @@
 .hero {
   position: relative;
   display: flex;
+  min-width: 0;
   flex-direction: column;
   justify-content: space-between;
   padding: 36px 56px 56px;
@@ -129,6 +130,7 @@
 .formPanel {
   position: relative;
   display: grid;
+  min-width: 0;
   place-items: center;
   padding: 40px 28px;
 }
@@ -183,6 +185,18 @@
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   line-height: 1.5;
+}
+
+.notice {
+  margin-bottom: 16px;
+  padding: 11px 13px;
+  border: 1px solid #fde68a;
+  border-radius: var(--radius-md);
+  background: #fffbeb;
+  color: #92400e;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.45;
 }
 
 .alert {

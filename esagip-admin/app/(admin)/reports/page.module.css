@@ -3,6 +3,11 @@
   gap: 18px;
 }
 
+.page > *,
+.screenOnly > * {
+  min-width: 0;
+}
+
 .screenOnly {
   display: grid;
   gap: 18px;
@@ -70,6 +75,7 @@
 
 .exportRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
 }
@@ -169,7 +175,7 @@
   display: none;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 820px) {
   .headerRow,
   .exportRow {
     flex-direction: column;

@@ -140,7 +140,7 @@ export default function CommunityPage() {
 
   // Tip Modal
   const [tipModal, setTipModal] = useState({ open: false, editing: null });
-  const [tipForm, setTipForm] = useState({ title: "", body: "", source: "" });
+  const [tipForm, setTipForm] = useState({ title: "", body: "", keywords: "", source: "" });
   const [tipErrors, setTipErrors] = useState({});
   const [tipSaving, setTipSaving] = useState(false);
 
@@ -466,8 +466,13 @@ export default function CommunityPage() {
   function openTipModal(editing = null) {
     setTipForm(
       editing
-        ? { title: editing.title || "", body: editing.body || "", source: editing.source || "" }
-        : { title: "", body: "", source: "BDRRMC Santolan" },
+        ? {
+            title: editing.title || "",
+            body: editing.body || "",
+            keywords: editing.keywords || "",
+            source: editing.source || "",
+          }
+        : { title: "", body: "", keywords: "", source: "BDRRMC Santolan" },
     );
     setTipErrors({});
     setTipModal({ open: true, editing });
@@ -478,6 +483,9 @@ export default function CommunityPage() {
     const errs = {};
     if (!tipForm.title.trim()) errs.title = "Tip title is required.";
     if (!tipForm.body.trim()) errs.body = "Guidance body is required.";
+    if (tipForm.keywords.trim().length > 500) {
+      errs.keywords = "Keywords must be 500 characters or fewer.";
+    }
     if (Object.keys(errs).length) {
       setTipErrors(errs);
       return;
@@ -501,6 +509,7 @@ export default function CommunityPage() {
         setTipErrors({
           title: err.errors.title?.[0],
           body: err.errors.body?.[0],
+          keywords: err.errors.keywords?.[0],
           source: err.errors.source?.[0],
         });
       }
@@ -610,6 +619,27 @@ export default function CommunityPage() {
       key: "body",
       label: "Guidance",
       render: (val) => <span className={styles.notesCell}>{val}</span>,
+    },
+    {
+      key: "keywords",
+      label: "Keywords",
+      render: (val) => {
+        const tags = String(val || "")
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean);
+        if (!tags.length) return <span className={styles.dateCell}>—</span>;
+        return (
+          <div className={styles.keywordList}>
+            {tags.slice(0, 5).map((tag, idx) => (
+              <span key={`${tag}-${idx}`} className={styles.keywordChip}>{tag}</span>
+            ))}
+            {tags.length > 5 && (
+              <span className={styles.keywordMore}>+{tags.length - 5}</span>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "source",
@@ -1086,6 +1116,19 @@ export default function CommunityPage() {
               className={tipErrors.body ? styles.invalidInput : ""}
             />
             {tipErrors.body && <span className={styles.fieldError}>{tipErrors.body}</span>}
+          </div>
+          <div className={styles.fieldWithHint}>
+            <Input
+              label={`Keywords (optional · ${tipForm.keywords.length}/500)`}
+              maxLength={500}
+              placeholder="e.g. flood, baha, evacuate, bagyo"
+              value={tipForm.keywords}
+              error={tipErrors.keywords}
+              onChange={(e) => setTipForm((f) => ({ ...f, keywords: e.target.value }))}
+            />
+            <span className={styles.fieldHint}>
+              Comma-separated English or Filipino terms used by the E-Sagip Guide to match volunteer questions (max 500 characters).
+            </span>
           </div>
           <Input
             label="Source (optional)"

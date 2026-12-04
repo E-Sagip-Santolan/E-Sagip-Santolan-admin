@@ -1683,13 +1683,17 @@ export async function getPreparednessTips() {
   return apiRequest("/api/admin/preparedness-tips");
 }
 
-export async function createPreparednessTip({ title, body, source = "" }) {
+export async function createPreparednessTip({ title, body, keywords = "", source = "" }) {
+  const cleanTitle = String(title || "").trim();
+  const cleanBody = String(body || "").trim();
+  const cleanKeywords = String(keywords || "").trim();
+  const cleanSource = String(source || "").trim();
+
   if (isMockMode()) {
     const errors = {};
-    const cleanTitle = String(title || "").trim();
-    const cleanBody = String(body || "").trim();
     if (!cleanTitle) errors.title = ["Tip title is required."];
     if (!cleanBody) errors.body = ["Tip body is required."];
+    if (cleanKeywords.length > 500) errors.keywords = ["Keywords must not exceed 500 characters."];
     if (Object.keys(errors).length) {
       throw new ApiError("The given data was invalid.", { status: 422, errors });
     }
@@ -1698,7 +1702,8 @@ export async function createPreparednessTip({ title, body, source = "" }) {
       id: nextId,
       title: cleanTitle,
       body: cleanBody,
-      source: String(source || "").trim() || null,
+      keywords: cleanKeywords || null,
+      source: cleanSource || null,
       updated_at: new Date().toISOString(),
     };
     mockPreparednessTips = [created, ...mockPreparednessTips];
@@ -1708,28 +1713,34 @@ export async function createPreparednessTip({ title, body, source = "" }) {
   return apiRequest("/api/admin/preparedness-tips", {
     method: "POST",
     body: {
-      title: String(title || "").trim(),
-      body: String(body || "").trim(),
-      source: String(source || "").trim() || null,
+      title: cleanTitle,
+      body: cleanBody,
+      keywords: cleanKeywords || null,
+      source: cleanSource || null,
     },
   });
 }
 
-export async function updatePreparednessTip(id, { title, body, source = "" }) {
+export async function updatePreparednessTip(id, { title, body, keywords = "", source = "" }) {
+  const cleanTitle = String(title || "").trim();
+  const cleanBody = String(body || "").trim();
+  const cleanKeywords = String(keywords || "").trim();
+  const cleanSource = String(source || "").trim();
+
   if (isMockMode()) {
     const item = mockPreparednessTips.find((row) => String(row.id) === String(id));
     if (!item) throw new ApiError("Not found.", { status: 404 });
     const errors = {};
-    const cleanTitle = String(title || "").trim();
-    const cleanBody = String(body || "").trim();
     if (!cleanTitle) errors.title = ["Tip title is required."];
     if (!cleanBody) errors.body = ["Tip body is required."];
+    if (cleanKeywords.length > 500) errors.keywords = ["Keywords must not exceed 500 characters."];
     if (Object.keys(errors).length) {
       throw new ApiError("The given data was invalid.", { status: 422, errors });
     }
     item.title = cleanTitle;
     item.body = cleanBody;
-    item.source = String(source || "").trim() || null;
+    item.keywords = cleanKeywords || null;
+    item.source = cleanSource || null;
     item.updated_at = new Date().toISOString();
     appendMockActivityLog("content_updated", "Community", `Updated preparedness tip: ${cleanTitle}.`);
     return { data: { ...item }, message: "Preparedness tip updated." };
@@ -1737,9 +1748,10 @@ export async function updatePreparednessTip(id, { title, body, source = "" }) {
   return apiRequest(`/api/admin/preparedness-tips/${id}`, {
     method: "PUT",
     body: {
-      title: String(title || "").trim(),
-      body: String(body || "").trim(),
-      source: String(source || "").trim() || null,
+      title: cleanTitle,
+      body: cleanBody,
+      keywords: cleanKeywords || null,
+      source: cleanSource || null,
     },
   });
 }

@@ -153,6 +153,10 @@ test("mock Phase 5 fixtures match Dashboard, Reports, Activity Logs, and Communi
   assert.ok(Array.isArray(community.evacuation_centers) && community.evacuation_centers.length >= 3);
   assert.ok(Array.isArray(community.emergency_contacts) && community.emergency_contacts.length >= 1);
   assert.ok(Array.isArray(community.preparedness_tips) && community.preparedness_tips.length >= 3);
+  for (const tip of community.preparedness_tips) {
+    assert.equal(typeof tip.keywords, "string");
+    assert.ok(tip.keywords.length > 0 && tip.keywords.length <= 500);
+  }
 });
 
 const fs = require("node:fs");

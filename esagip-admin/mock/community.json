@@ -95,6 +95,7 @@
       "id": 1,
       "title": "Prepare an Emergency Go-Bag",
       "body": "Pack at least 3 days of drinking water, ready-to-eat food, flashlight, extra batteries, first-aid kit, important documents in a waterproof pouch, and maintenance medicines.",
+      "keywords": "go-bag, gobag, checklist, gamit, flashlight, water, documents, bag",
       "source": "BDRRMC Santolan",
       "updated_at": "2026-11-29T10:00:00+08:00"
     },
@@ -102,6 +103,7 @@
       "id": 2,
       "title": "Know Your Nearest Evacuation Center",
       "body": "Identify the safest route from your street to Santolan Covered Court, Santolan Elementary School, or the Barangay Health Center before floodwaters rise.",
+      "keywords": "evacuate, evacuation, shelter, flood, baha, likas, covered court",
       "source": "BDRRMC Santolan",
       "updated_at": "2026-11-28T13:45:00+08:00"
     },
@@ -109,6 +111,7 @@
       "id": 3,
       "title": "Stay Updated on Weather Advisories",
       "body": "Monitor official PAGASA and Barangay Santolan BDRRMC advisories and avoid walking or driving through moving floodwater.",
+      "keywords": "typhoon, bagyo, weather, rain, ulan, pagasa, advisory, flood, baha",
       "source": "BDRRMC Santolan",
       "updated_at": "2026-11-27T09:20:00+08:00"
     }

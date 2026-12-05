@@ -36,14 +36,6 @@ export default function Header() {
         <h1>{title}</h1>
       </div>
       <div className={styles.actions}>
-        <label className={styles.search}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.3 4.3" /></svg>
-          <input type="search" placeholder="Search volunteers..." aria-label="Search volunteers" />
-        </label>
-        <button className={styles.notification} type="button" aria-label="Notifications">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4" /></svg>
-          <i />
-        </button>
         <span className={styles.profile} title={user ? `${user.name} (${user.role})` : "Administrator"}>
           {initials}
         </span>

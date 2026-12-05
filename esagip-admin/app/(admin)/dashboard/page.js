@@ -221,9 +221,10 @@ export default function DashboardPage() {
             <div className={styles.advisoryCopy}>
               <div className={styles.advisoryHeading}>
                 <Badge variant="danger">EMERGENCY ALERT</Badge>
-                {latestAlert.published_at && (
-                  <span className={styles.advisoryTime}>{formatDateTime(latestAlert.published_at)}</span>
-                )}
+                <span className={styles.advisoryTime}>
+                  Posted by BDRRMC Admin
+                  {latestAlert.published_at ? ` · ${formatDateTime(latestAlert.published_at)}` : ""}
+                </span>
               </div>
               <h2>{latestAlert.title}</h2>
               <p>{latestAlert.body}</p>

@@ -9,6 +9,7 @@ import Input from "@/components/Input";
 import Modal from "@/components/Modal";
 import Select from "@/components/Select";
 import Table from "@/components/Table";
+import { useToast } from "@/components/ToastProvider";
 import { createAdmin, getAdmins, updateAdmin } from "@/lib/api";
 import {
   ALL_PERMISSION_KEYS,
@@ -29,6 +30,7 @@ function detectPreset(role, permissions = []) {
 }
 
 export default function RbacPage() {
+  const { showToast } = useToast();
   const [admins, setAdmins] = useState([]);
   const [meta, setMeta] = useState({ page: 1, per_page: 15, total: 0, last_page: 1 });
   const [page, setPage] = useState(1);
@@ -45,6 +47,7 @@ export default function RbacPage() {
     role: "admin",
     preset: "operations_manager",
     permissions: ["volunteer_approvals", "operation_management", "attendance_confirmation"],
+    current_password: "",
   });
   const [createErrors, setCreateErrors] = useState({});
   const [createErrorMsg, setCreateErrorMsg] = useState("");
@@ -58,6 +61,7 @@ export default function RbacPage() {
     is_active: true,
     preset: "custom",
     permissions: [],
+    current_password: "",
   });
   const [manageErrorMsg, setManageErrorMsg] = useState("");
   const [manageSaving, setManageSaving] = useState(false);
@@ -94,6 +98,7 @@ export default function RbacPage() {
       role: "admin",
       preset: "operations_manager",
       permissions: ["volunteer_approvals", "operation_management", "attendance_confirmation"],
+      current_password: "",
     });
     setCreateErrors({});
     setCreateErrorMsg("");
@@ -134,6 +139,9 @@ export default function RbacPage() {
     if (!createForm.email.trim()) errors.email = "Email address is required.";
     const pwErr = validatePassword(createForm.password);
     if (pwErr) errors.password = pwErr;
+    if (createForm.role === "superadmin" && !createForm.current_password) {
+      errors.current_password = "Confirm your password to provision a Superadmin account.";
+    }
 
     if (Object.keys(errors).length) {
       setCreateErrors(errors);
@@ -148,8 +156,11 @@ export default function RbacPage() {
         password: createForm.password,
         role: createForm.role,
         permissions: createForm.role === "superadmin" ? ALL_PERMISSION_KEYS : createForm.permissions,
+        current_password: createForm.role === "superadmin" ? createForm.current_password : undefined,
       });
-      setNotice(`Administrator account created for ${createForm.name.trim()}.`);
+      const msg = `Administrator account created for ${createForm.name.trim()}.`;
+      setNotice(msg);
+      showToast({ message: msg, variant: "success" });
       setCreateOpen(false);
       setLoading(true);
       setReloadTick((t) => t + 1);
@@ -176,6 +187,7 @@ export default function RbacPage() {
       is_active: admin.is_active !== false,
       preset: detectPreset(admin.role, perms),
       permissions: perms,
+      current_password: "",
     });
     setManageErrorMsg("");
   }
@@ -204,6 +216,24 @@ export default function RbacPage() {
     });
   }
 
+  const managePrivilegeChanged = (() => {
+    if (!manageTarget) return false;
+    if (manageForm.role !== manageTarget.role) return true;
+    const origPerms = (
+      manageTarget.role === "superadmin" ? ALL_PERMISSION_KEYS : manageTarget.permissions || []
+    )
+      .slice()
+      .sort()
+      .join(",");
+    const nextPerms = (
+      manageForm.role === "superadmin" ? ALL_PERMISSION_KEYS : manageForm.permissions || []
+    )
+      .slice()
+      .sort()
+      .join(",");
+    return origPerms !== nextPerms;
+  })();
+
   async function handleManageSubmit(event) {
     event.preventDefault();
     if (!manageTarget) return;
@@ -213,16 +243,26 @@ export default function RbacPage() {
       setManageErrorMsg("Administrator name is required.");
       return;
     }
+    if (managePrivilegeChanged && !manageForm.current_password) {
+      setManageErrorMsg("Re-enter your Superadmin password to confirm role or permission changes.");
+      return;
+    }
 
     setManageSaving(true);
     try {
-      await updateAdmin(manageTarget.id, {
+      const payload = {
         name: manageForm.name.trim(),
         role: manageForm.role,
         is_active: manageForm.is_active,
         permissions: manageForm.role === "superadmin" ? ALL_PERMISSION_KEYS : manageForm.permissions,
-      });
-      setNotice(`Updated access for ${manageForm.name.trim()}.`);
+      };
+      if (managePrivilegeChanged && manageForm.current_password) {
+        payload.current_password = manageForm.current_password;
+      }
+      await updateAdmin(manageTarget.id, payload);
+      const msg = `Updated access for ${manageForm.name.trim()}.`;
+      setNotice(msg);
+      showToast({ message: msg, variant: "success" });
       setManageTarget(null);
       setLoading(true);
       setReloadTick((t) => t + 1);
@@ -407,7 +447,7 @@ export default function RbacPage() {
               error={createErrors.password}
             />
             <p className={styles.helperText}>
-              At least 8 characters, including at least one letter and one number.
+              At least 8 characters with letters and numbers. New administrators are prompted to set their own personal password on first sign-in.
             </p>
           </div>
 
@@ -463,11 +503,29 @@ export default function RbacPage() {
             </div>
           </div>
 
+          {createForm.role === "superadmin" && (
+            <div className={styles.confirmPasswordBox}>
+              <strong>Superadmin confirmation required</strong>
+              <p>Re-enter your current password before creating a new Superadmin account.</p>
+              <Input
+                label="Your current password"
+                type="password"
+                autoComplete="current-password"
+                placeholder="Enter your Superadmin password"
+                value={createForm.current_password}
+                onChange={(event) =>
+                  setCreateForm((prev) => ({ ...prev, current_password: event.target.value }))
+                }
+                error={createErrors.current_password}
+              />
+            </div>
+          )}
+
           <div className={styles.modalActions}>
             <Button variant="secondary" disabled={createSaving} onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={createSaving}>
+            <Button type="submit" loading={createSaving}>
               {createSaving ? "Creating…" : "Create administrator"}
             </Button>
           </div>
@@ -558,11 +616,30 @@ export default function RbacPage() {
               </div>
             </div>
 
+            {managePrivilegeChanged && (
+              <div className={styles.confirmPasswordBox}>
+                <strong>Confirm Superadmin password</strong>
+                <p>
+                  You are modifying this account&apos;s role or permissions. Re-enter your current password to confirm this privilege change.
+                </p>
+                <Input
+                  label="Your current password"
+                  type="password"
+                  autoComplete="current-password"
+                  placeholder="Enter your Superadmin password"
+                  value={manageForm.current_password}
+                  onChange={(event) =>
+                    setManageForm((prev) => ({ ...prev, current_password: event.target.value }))
+                  }
+                />
+              </div>
+            )}
+
             <div className={styles.modalActions}>
               <Button variant="secondary" disabled={manageSaving} onClick={() => setManageTarget(null)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={manageSaving}>
+              <Button type="submit" loading={manageSaving}>
                 {manageSaving ? "Updating…" : "Update access"}
               </Button>
             </div>

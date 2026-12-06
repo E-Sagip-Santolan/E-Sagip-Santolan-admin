@@ -23,6 +23,11 @@ let mockVolunteers = [
   ...mockVolunteersSeed.map((item) => ({
     ...item,
     skills: [...item.skills],
+    email_verified_at:
+      item.email_verified_at ??
+      (item.name === "Maria Santos" || item.name === "Ana Reyes"
+        ? "2026-11-28T09:15:00+08:00"
+        : null),
     last_login_at: item.last_login_at || "2026-12-01T08:00:00+08:00",
     archived_at: null,
     archive_reason: null,
@@ -81,7 +86,11 @@ let mockVolunteers = [
     created_at: "2026-01-10T08:00:00+08:00",
   },
 ];
-let mockAdmins = mockAdminsSeed.map((item) => ({ ...item, permissions: [...item.permissions] }));
+let mockAdmins = mockAdminsSeed.map((item) => ({
+  ...item,
+  must_change_password: Boolean(item.must_change_password),
+  permissions: [...item.permissions],
+}));
 let mockOperations = mockOperationsSeed.map((item) => ({
   ...item,
   skills: [...(item.skills || [])],
@@ -259,6 +268,7 @@ export async function adminLogin({ email, password }) {
       role: account.role,
       status: "approved",
       is_active: account.is_active,
+      must_change_password: Boolean(account.must_change_password),
       rejection_reason: null,
       permissions: account.role === "superadmin" ? [...ALL_PERMISSION_KEYS] : [...account.permissions],
     };
@@ -292,6 +302,63 @@ export async function logout() {
   }
 }
 
+export async function logoutAllDevices() {
+  if (isMockMode()) {
+    appendMockActivityLog("logout_all_devices", "Auth", "Revoked all active sessions across devices.");
+    clearSession();
+    return { data: null, message: "Signed out of all devices." };
+  }
+  try {
+    return await apiRequest("/api/logout-all", { method: "POST" });
+  } finally {
+    clearSession();
+  }
+}
+
+export async function changePassword({ current_password, password, password_confirmation }) {
+  if (isMockMode()) {
+    const account = getMockCurrentUser();
+    if (!account) throw new ApiError("Unauthenticated.", { status: 401 });
+    const errors = {};
+    if (!String(current_password || "")) {
+      errors.current_password = ["Current password is required."];
+    }
+    const pwErr = validatePassword(password);
+    if (pwErr) {
+      errors.password = [pwErr];
+    } else if (password === current_password) {
+      errors.password = ["New password must be different from your current password."];
+    }
+    if (password !== password_confirmation) {
+      errors.password_confirmation = ["Password confirmation does not match."];
+    }
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+    account.must_change_password = false;
+    const sessionUser = getSession()?.user;
+    if (sessionUser) {
+      updateSessionUser({ ...sessionUser, must_change_password: false });
+    }
+    appendMockActivityLog("password_changed", "Auth", "Updated administrator password.");
+    return { data: { must_change_password: false }, message: "Password updated successfully." };
+  }
+
+  const payload = await apiRequest("/api/me/change-password", {
+    method: "POST",
+    body: {
+      current_password,
+      password,
+      password_confirmation,
+    },
+  });
+  const sessionUser = getSession()?.user;
+  if (sessionUser) {
+    updateSessionUser({ ...sessionUser, must_change_password: false });
+  }
+  return payload;
+}
+
 export async function getMe() {
   if (isMockMode()) {
     const account = getMockCurrentUser();
@@ -306,6 +373,7 @@ export async function getMe() {
       role: account.role,
       status: "approved",
       is_active: account.is_active,
+      must_change_password: Boolean(account.must_change_password),
       rejection_reason: null,
       permissions: account.role === "superadmin" ? [...ALL_PERMISSION_KEYS] : [...account.permissions],
       profile: null,
@@ -586,7 +654,14 @@ export async function getAdmins(params = {}) {
   return apiRequest(`/api/admins${buildQuery(params)}`);
 }
 
-export async function createAdmin({ name, email, password, role = "admin", permissions = [] }) {
+export async function createAdmin({
+  name,
+  email,
+  password,
+  role = "admin",
+  permissions = [],
+  current_password,
+}) {
   if (isMockMode()) {
     const errors = {};
     if (!String(name || "").trim()) errors.name = ["The name field is required."];
@@ -600,6 +675,9 @@ export async function createAdmin({ name, email, password, role = "admin", permi
     if (!["admin", "superadmin"].includes(role)) {
       errors.role = ["The selected role is invalid."];
     }
+    if (role === "superadmin" && !String(current_password || "").trim()) {
+      errors.current_password = ["Please confirm your current password to create a Superadmin."];
+    }
     if (Object.keys(errors).length) {
       throw new ApiError("The given data was invalid.", { status: 422, errors });
     }
@@ -611,6 +689,7 @@ export async function createAdmin({ name, email, password, role = "admin", permi
       email: cleanEmail,
       role,
       is_active: true,
+      must_change_password: true,
       permissions: role === "superadmin" ? [...ALL_PERMISSION_KEYS] : [...permissions],
       created_at: new Date().toISOString(),
     };
@@ -618,15 +697,20 @@ export async function createAdmin({ name, email, password, role = "admin", permi
     return { data: { ...created }, message: "Admin created." };
   }
 
+  const body = {
+    name,
+    email,
+    password,
+    role,
+    permissions: role === "superadmin" ? ALL_PERMISSION_KEYS : permissions,
+  };
+  if (current_password) {
+    body.current_password = current_password;
+  }
+
   return apiRequest("/api/admins", {
     method: "POST",
-    body: {
-      name,
-      email,
-      password,
-      role,
-      permissions: role === "superadmin" ? ALL_PERMISSION_KEYS : permissions,
-    },
+    body,
   });
 }
 

@@ -7,6 +7,7 @@ import {
   getMe,
   getVolunteersSummary,
   logout as apiLogout,
+  logoutAllDevices as apiLogoutAllDevices,
 } from "@/lib/api";
 import { can, clearSession, getSession, setUnauthorizedHandler, updateSessionUser } from "@/lib/auth";
 
@@ -192,6 +193,23 @@ export function AuthProvider({ children }) {
     }
   }, [clearLocalSession]);
 
+  const signOutAllDevices = useCallback(async () => {
+    try {
+      await apiLogoutAllDevices();
+    } finally {
+      clearLocalSession();
+    }
+  }, [clearLocalSession]);
+
+  const markPasswordChanged = useCallback(() => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const updated = { ...prev, must_change_password: false };
+      updateSessionUser(updated);
+      return updated;
+    });
+  }, []);
+
   const value = useMemo(
     () => ({
       user,
@@ -201,6 +219,8 @@ export function AuthProvider({ children }) {
       refreshPendingCount,
       login,
       signOut,
+      signOutAllDevices,
+      markPasswordChanged,
       clearLocalSession,
       refreshUser,
     }),
@@ -211,6 +231,8 @@ export function AuthProvider({ children }) {
       refreshPendingCount,
       login,
       signOut,
+      signOutAllDevices,
+      markPasswordChanged,
       clearLocalSession,
       refreshUser,
     ],

@@ -16,14 +16,20 @@ const ACTIVITY_EVENTS = ["mousemove", "keydown", "click", "scroll"];
 export default function AuthGuard({ children }) {
   const { user, loading, clearLocalSession } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
   const authorized = isAdminUser(user);
+  const mustChangePassword = Boolean(authorized && user?.must_change_password);
   const inactivitySignOutRef = useRef(false);
 
   useEffect(() => {
     if (!loading && !authorized && !inactivitySignOutRef.current) {
       router.replace("/signin");
+      return;
     }
-  }, [loading, authorized, router]);
+    if (!loading && mustChangePassword && pathname !== "/change-password") {
+      router.replace("/change-password");
+    }
+  }, [loading, authorized, mustChangePassword, pathname, router]);
 
   useEffect(() => {
     if (loading || !authorized) return undefined;
@@ -77,6 +83,10 @@ export default function AuthGuard({ children }) {
   }
 
   if (!authorized) {
+    return null;
+  }
+
+  if (mustChangePassword && pathname !== "/change-password") {
     return null;
   }
 

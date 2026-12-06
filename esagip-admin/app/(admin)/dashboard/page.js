@@ -9,7 +9,7 @@ import Card from "@/components/Card";
 import DashboardGreeting from "@/components/DashboardGreeting";
 import Icon from "@/components/Icon";
 import ServerStatusCard from "@/components/ServerStatusCard";
-import { approveVolunteer, getDashboard } from "@/lib/api";
+import { getDashboard } from "@/lib/api";
 import { can } from "@/lib/auth";
 import { formatDateTime, getInitials } from "@/lib/rbac";
 import styles from "./page.module.css";
@@ -60,12 +60,10 @@ function getStatusBadge(displayStatus) {
 }
 
 export default function DashboardPage() {
-  const { user, refreshPendingCount } = useAuth();
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [feedback, setFeedback] = useState(null);
-  const [approvingId, setApprovingId] = useState(null);
 
   const canManageOperations = can("operation_management", user);
   const canApproveVolunteers = can("volunteer_approvals", user);
@@ -110,21 +108,6 @@ export default function DashboardPage() {
       active = false;
     };
   }, []);
-
-  async function handleQuickApprove(volunteer) {
-    if (!canApproveVolunteers || approvingId !== null) return;
-    setApprovingId(volunteer.id);
-    setFeedback(null);
-    try {
-      await approveVolunteer(volunteer.id);
-      setFeedback({ type: "success", text: `${volunteer.name} has been approved.` });
-      await Promise.all([loadDashboard({ silent: true }), refreshPendingCount?.()]);
-    } catch (err) {
-      setFeedback({ type: "error", text: err?.message || "Failed to approve volunteer." });
-    } finally {
-      setApprovingId(null);
-    }
-  }
 
   const activeVolunteers = data?.active_volunteers ?? 0;
   const pendingApprovals = data?.pending_approvals ?? 0;
@@ -175,16 +158,6 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
-
-      {feedback && (
-        <div
-          className={`${styles.feedback} ${feedback.type === "error" ? styles.feedbackError : styles.feedbackSuccess}`}
-          role="status"
-        >
-          <span>{feedback.text}</span>
-          <button type="button" onClick={() => setFeedback(null)} aria-label="Dismiss message">×</button>
-        </div>
-      )}
 
       {error && (
         <div className={`${styles.feedback} ${styles.feedbackError}`} role="alert">
@@ -285,8 +258,8 @@ export default function DashboardPage() {
 
       <Card
         title="Approval queue"
-        subtitle="Oldest pending volunteer applications awaiting review"
-        action={canApproveVolunteers ? <Link href="/volunteers" className={styles.textLink}>Review all</Link> : null}
+        subtitle="Oldest pending volunteer applications — review Valid ID before approving"
+        action={canApproveVolunteers ? <Link href="/volunteers?tab=pending" className={styles.textLink}>Review all</Link> : null}
       >
         {loading && !data ? (
           <p className={styles.emptyState}>Loading approval queue…</p>
@@ -296,7 +269,6 @@ export default function DashboardPage() {
           <div className={styles.approvalList}>
             {approvalQueue.map((volunteer) => {
               const skillsText = (volunteer.skills || []).map((s) => s.name).join(", ") || "No skills listed";
-              const isApproving = approvingId === volunteer.id;
               return (
                 <div key={volunteer.id}>
                   <span className={styles.avatar}>{getInitials(volunteer.name)}</span>
@@ -305,16 +277,14 @@ export default function DashboardPage() {
                     <small>{skillsText} · Applied {formatDateTime(volunteer.created_at)}</small>
                   </span>
                   {canApproveVolunteers ? (
-                    <button
-                      type="button"
-                      className={styles.quickApproveBtn}
-                      onClick={() => handleQuickApprove(volunteer)}
-                      disabled={approvingId !== null}
-                      aria-label={`Approve ${volunteer.name}`}
+                    <Link
+                      href={`/volunteers?review=${volunteer.id}`}
+                      className={styles.reviewIdLink}
+                      aria-label={`Review Valid ID for ${volunteer.name}`}
                     >
-                      <Icon name="check" />
-                      <span>{isApproving ? "Approving…" : "Approve"}</span>
-                    </button>
+                      <Icon name="users" />
+                      <span>Review ID</span>
+                    </Link>
                   ) : (
                     <Badge variant="warning">Pending</Badge>
                   )}

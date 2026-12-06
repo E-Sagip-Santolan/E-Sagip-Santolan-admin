@@ -38,6 +38,8 @@ function normalizeUser(user) {
     role: user.role,
     status: user.status ?? "approved",
     is_active: user.is_active !== false,
+    must_change_password: Boolean(user.must_change_password),
+    email_verified_at: user.email_verified_at ?? null,
     rejection_reason: user.rejection_reason ?? null,
     permissions: Array.isArray(user.permissions) ? [...user.permissions] : [],
   };

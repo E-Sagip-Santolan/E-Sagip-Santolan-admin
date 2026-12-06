@@ -91,11 +91,7 @@ export default function SignInPage() {
             />
           </div>
           <p className={styles.eyebrow}>BARANGAY SANTOLAN · PASIG CITY</p>
-          <h1>
-            Coordinated response.
-            <br />
-            Stronger communities.
-          </h1>
+          <h1>Where Help Meets Hope</h1>
           <p className={styles.heroDescription}>
             E-Sagip gives disaster response teams one secure workspace for volunteer coordination,
             operations, attendance, and community information.

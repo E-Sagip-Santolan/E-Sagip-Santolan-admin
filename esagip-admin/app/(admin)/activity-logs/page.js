@@ -321,23 +321,18 @@ export default function ActivityLogsPage() {
             : "No matching audit records"
         }
       >
-        {loading && logs.length > 0 && (
-          <div className={styles.loadingBar} role="status" aria-live="polite">
-            <span className={styles.spinner} aria-hidden="true" />
-            <span>Updating activity logs…</span>
-          </div>
-        )}
+        <LoadingBar active={loading && hasLoadedOnce} label="Updating activity logs" />
 
-        <Table
-          columns={columns}
-          rows={logs}
-          loading={loading}
-          emptyMessage={
-            loading
-              ? "Loading activity logs…"
-              : "No activity log entries match the current filters."
-          }
-        />
+        {loading && !hasLoadedOnce ? (
+          <TableSkeleton rows={6} columns={5} />
+        ) : (
+          <Table
+            columns={columns}
+            rows={logs}
+            loading={loading}
+            emptyMessage="No activity log entries match the current filters."
+          />
+        )}
 
         <div className={styles.pagination}>
           <span className={styles.pageMeta}>

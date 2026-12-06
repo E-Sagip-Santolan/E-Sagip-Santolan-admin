@@ -180,8 +180,9 @@ export default function OperationsPage() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const isArchivedTab = statusFilter === "archived";
-    getOperations({
+    const queryParams = {
       status: isArchivedTab ? "" : statusFilter,
       archived: isArchivedTab ? "true" : undefined,
       skill: skillFilter,
@@ -232,12 +233,28 @@ export default function OperationsPage() {
     try {
       await navigator.clipboard.writeText(String(code));
       setCopiedCodeKey(key);
+      showToast({
+        message: `Copied check-in code ${formatCheckinCode(code)}.`,
+        variant: "info",
+        duration: 2600,
+      });
       setTimeout(() => {
         setCopiedCodeKey((current) => (current === key ? "" : current));
       }, 2000);
     } catch {
       setNotice(`Check-in code: ${code}`);
     }
+  }
+
+  const hasActiveFilters = Boolean(statusFilter || skillFilter || search.trim());
+
+  function handleClearFilters() {
+    setLoading(true);
+    setStatusFilter("");
+    setSkillFilter("");
+    setSearch("");
+    setDebouncedSearch("");
+    setPage(1);
   }
 
   function openCreateModal() {
@@ -360,13 +377,27 @@ export default function OperationsPage() {
         const created = await createOperation(payload);
         const createdCode = created?.data?.checkin_code;
         if (createdCode) {
+          const codeStr = String(createdCode);
           setCreatedCodeBanner({
             title: created?.data?.title || payload.title,
-            code: String(createdCode),
+            code: codeStr,
           });
           setNotice("");
+          showToast({
+            title: "Operation created",
+            message: `Check-in code: ${formatCheckinCode(codeStr)}`,
+            variant: "success",
+            duration: 7500,
+            action: {
+              label: "Copy",
+              copiedLabel: "Copied!",
+              onClick: () => navigator.clipboard.writeText(codeStr),
+            },
+          });
         } else {
-          setNotice(`Created "${payload.title}".`);
+          const msg = `Created "${payload.title}".`;
+          setNotice(msg);
+          showToast({ message: msg, variant: "success" });
         }
       }
       invalidateCache("operations");
@@ -395,16 +426,16 @@ export default function OperationsPage() {
       let msg = "";
       if (confirmAction.type === "complete") {
         await completeOperation(confirmAction.operation.id);
-        setNotice(`Marked "${confirmAction.operation.title}" as completed.`);
+        msg = `Marked "${confirmAction.operation.title}" as completed.`;
       } else if (confirmAction.type === "cancel") {
         await cancelOperation(confirmAction.operation.id);
-        setNotice(`Cancelled "${confirmAction.operation.title}".`);
+        msg = `Cancelled "${confirmAction.operation.title}".`;
       } else if (confirmAction.type === "archive") {
         await archiveOperation(confirmAction.operation.id);
-        setNotice(`Archived "${confirmAction.operation.title}". You can restore it anytime from the Archived tab.`);
+        msg = `Archived "${confirmAction.operation.title}".`;
       } else if (confirmAction.type === "unarchive") {
         await unarchiveOperation(confirmAction.operation.id);
-        setNotice(`Restored "${confirmAction.operation.title}" back to operations.`);
+        msg = `Restored "${confirmAction.operation.title}" back to operations.`;
       }
       invalidateCache("operations");
       setNotice(msg);
@@ -711,17 +742,10 @@ export default function OperationsPage() {
           </div>
         </div>
 
-        {loading && operations.length > 0 && (
-          <div className={styles.loadingBar} role="status" aria-live="polite">
-            <span className={styles.spinner} aria-hidden="true" />
-            <span>Updating operations…</span>
-          </div>
-        )}
+        <LoadingBar active={loading && hasLoadedOnce} label="Updating operations" />
 
-        {loading && operations.length === 0 ? (
-          <div className={styles.emptyState}>
-            <span className={styles.spinnerInline} aria-hidden="true" /> Loading operations…
-          </div>
+        {loading && !hasLoadedOnce ? (
+          <OperationCardSkeleton count={3} />
         ) : operations.length === 0 ? (
           <div className={styles.emptyState}>
             <strong>
@@ -1199,7 +1223,7 @@ export default function OperationsPage() {
                       ? "danger"
                       : "primary"
                 }
-                disabled={confirmSaving}
+                loading={confirmSaving}
                 onClick={handleConfirmStatusAction}
               >
                 {confirmSaving

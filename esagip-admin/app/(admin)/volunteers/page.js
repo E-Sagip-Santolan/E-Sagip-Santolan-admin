@@ -19,6 +19,7 @@ import {
   getVolunteerIdDocumentUrl,
   getVolunteers,
   getVolunteersSummary,
+  isAbortError,
   reactivateVolunteer,
   rejectVolunteer,
   restoreVolunteer,
@@ -34,12 +35,12 @@ import {
 import styles from "./page.module.css";
 
 const STATUS_TABS = [
-  { value: "", label: "All", countKey: "total" },
   { value: "pending", label: "Pending", countKey: "pending" },
   { value: "approved", label: "Approved", countKey: "approved" },
   { value: "rejected", label: "Rejected", countKey: "rejected" },
   { value: "archived", label: "Archived", countKey: null },
   { value: "deleted", label: "Deactivated", countKey: null },
+  { value: "", label: "All", countKey: "total" },
 ];
 
 const AVAILABILITY_OPTIONS = [
@@ -103,7 +104,7 @@ export default function VolunteersPage() {
   const [detailTarget, setDetailTarget] = useState(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [actionError, setActionError] = useState("");
-  const [actionLoading, setActionLoading] = useState(false);
+  const [actionLoading, setActionLoading] = useState(""); // "" | "approve" | "reject"
   const [lifecycleModal, setLifecycleModal] = useState(null); // { type: "archive" | "reactivate" | "restore", volunteer }
   const [lifecycleSaving, setLifecycleSaving] = useState(false);
   const [lifecycleError, setLifecycleError] = useState("");
@@ -205,6 +206,7 @@ export default function VolunteersPage() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const queryParams = {
       skill,
       availability,
@@ -221,7 +223,18 @@ export default function VolunteersPage() {
       queryParams.status = tab;
     }
 
-    getVolunteers(queryParams)
+    const cacheKey = makeCacheKey("volunteers", queryParams);
+    const cached = getCached(cacheKey);
+    if (cached) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setVolunteers(Array.isArray(cached.data) ? cached.data : []);
+        if (cached.meta) setMeta(cached.meta);
+        setHasLoadedOnce(true);
+      });
+    }
+
+    getVolunteers(queryParams, { signal: controller.signal })
       .then((res) => {
         if (!active) return;
         setCached(cacheKey, res);
@@ -316,16 +329,20 @@ export default function VolunteersPage() {
     setLifecycleSaving(true);
     setLifecycleError("");
     try {
+      let msg = "";
       if (type === "reactivate") {
         await reactivateVolunteer(volunteer.id);
-        setNotice(`${volunteer.name} has been reactivated and returned to the active roster.`);
+        msg = `${volunteer.name} has been reactivated and returned to the active roster.`;
       } else if (type === "restore") {
         await restoreVolunteer(volunteer.id);
-        setNotice(`${volunteer.name}'s account has been restored within the 60-day recovery window.`);
+        msg = `${volunteer.name}'s account has been restored within the 60-day recovery window.`;
       } else {
         await archiveVolunteer(volunteer.id, "manual_archive");
-        setNotice(`${volunteer.name} has been moved to Archived volunteers.`);
+        msg = `${volunteer.name} has been moved to Archived volunteers.`;
       }
+      invalidateCache("volunteers");
+      setNotice(msg);
+      showToast({ message: msg, variant: "success" });
       setLifecycleModal(null);
       setDetailTarget(null);
       setLoading(true);
@@ -336,6 +353,20 @@ export default function VolunteersPage() {
     } finally {
       setLifecycleSaving(false);
     }
+  }
+
+  const hasActiveFilters = Boolean(tab || skill || availability || addressArea.trim() || search.trim());
+
+  function handleClearFilters() {
+    setLoading(true);
+    setTab("");
+    setSkill("");
+    setAvailability("");
+    setAddressArea("");
+    setDebouncedArea("");
+    setSearch("");
+    setDebouncedSearch("");
+    setPage(1);
   }
 
   const skillOptions = [
@@ -604,30 +635,32 @@ export default function VolunteersPage() {
                 }}
               />
             )}
+            {hasActiveFilters && (
+              <Button size="small" variant="ghost" onClick={handleClearFilters}>
+                Clear filters
+              </Button>
+            )}
           </div>
         </div>
 
-        {loading && (
-          <div className={styles.loadingBar} role="status" aria-live="polite">
-            <span className={styles.spinner} aria-hidden="true" />
-            <span>Updating volunteers list…</span>
-          </div>
-        )}
+        <LoadingBar active={loading && hasLoadedOnce} label="Updating volunteers" />
 
-        <Table
-          columns={columns}
-          rows={volunteers}
-          loading={loading}
-          emptyMessage={
-            loading
-              ? "Loading volunteers…"
-              : isArchivedTab
+        {loading && !hasLoadedOnce ? (
+          <TableSkeleton rows={5} columns={6} />
+        ) : (
+          <Table
+            columns={columns}
+            rows={volunteers}
+            loading={loading}
+            emptyMessage={
+              isArchivedTab
                 ? "No archived or sleeping volunteers found."
                 : isDeletedTab
                   ? "No deactivated accounts within the 60-day recovery window."
                   : "No volunteers match the selected filters."
-          }
-        />
+            }
+          />
+        )}
 
         <div className={styles.pagination}>
           <span className={styles.paginationText}>
@@ -834,7 +867,7 @@ export default function VolunteersPage() {
               </Button>
               <Button
                 variant={lifecycleModal.type === "archive" ? "danger" : "success"}
-                disabled={lifecycleSaving}
+                loading={lifecycleSaving}
                 onClick={handleLifecycleConfirm}
               >
                 {lifecycleSaving

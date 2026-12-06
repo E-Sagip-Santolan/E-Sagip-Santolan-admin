@@ -11,11 +11,14 @@ import Select from "@/components/Select";
 import Table from "@/components/Table";
 import {
   approveVolunteer,
+  archiveVolunteer,
   getSkills,
   getVolunteerIdDocumentUrl,
   getVolunteers,
   getVolunteersSummary,
+  reactivateVolunteer,
   rejectVolunteer,
+  restoreVolunteer,
 } from "@/lib/api";
 import {
   calculateAge,
@@ -27,10 +30,12 @@ import {
 import styles from "./page.module.css";
 
 const STATUS_TABS = [
-  { value: "", label: "All" },
-  { value: "pending", label: "Pending" },
-  { value: "approved", label: "Approved" },
-  { value: "rejected", label: "Rejected" },
+  { value: "", label: "All", countKey: "total" },
+  { value: "pending", label: "Pending", countKey: "pending" },
+  { value: "approved", label: "Approved", countKey: "approved" },
+  { value: "rejected", label: "Rejected", countKey: "rejected" },
+  { value: "archived", label: "Archived", countKey: null },
+  { value: "deleted", label: "Deactivated", countKey: null },
 ];
 
 const AVAILABILITY_OPTIONS = [
@@ -52,6 +57,21 @@ function statusLabel(status) {
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
+function formatArchiveReason(reason) {
+  if (!reason) return "Archived";
+  if (reason === "inactive_12_months") return "Inactive 12+ months";
+  if (reason === "manual_archive") return "Archived by admin";
+  return String(reason).replace(/_/g, " ");
+}
+
+function getGraceDaysLeft(deletedAt) {
+  if (!deletedAt) return null;
+  const deletedMs = new Date(deletedAt).getTime();
+  if (Number.isNaN(deletedMs)) return null;
+  const deadlineMs = deletedMs + 60 * 24 * 60 * 60 * 1000;
+  return Math.max(0, Math.ceil((deadlineMs - Date.now()) / (24 * 60 * 60 * 1000)));
+}
+
 export default function VolunteersPage() {
   const { setPendingVolunteerCount, refreshPendingCount } = useAuth();
   const [summary, setSummary] = useState({ total: 0, pending: 0, approved: 0, rejected: 0 });
@@ -62,25 +82,48 @@ export default function VolunteersPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  // Filters
-  const [status, setStatus] = useState("");
+  // Filters & debounced search
+  const [tab, setTab] = useState("");
   const [skill, setSkill] = useState("");
   const [availability, setAvailability] = useState("");
   const [addressArea, setAddressArea] = useState("");
+  const [debouncedArea, setDebouncedArea] = useState("");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
 
-  // Selected volunteer for Review Modal or Detail Drawer
+  // Selected volunteer for Review Modal, Detail Drawer, or Lifecycle Confirm Modal
   const [reviewTarget, setReviewTarget] = useState(null);
   const [detailTarget, setDetailTarget] = useState(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [actionError, setActionError] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
+  const [lifecycleModal, setLifecycleModal] = useState(null); // { type: "archive" | "reactivate" | "restore", volunteer }
+  const [lifecycleSaving, setLifecycleSaving] = useState(false);
+  const [lifecycleError, setLifecycleError] = useState("");
 
   // Valid ID document preview state (fetched via GET /api/volunteers/{id}/id-document)
   const [idDocState, setIdDocState] = useState({ volunteerId: null, url: null, loading: false, error: "" });
 
   const [reloadTick, setReloadTick] = useState(0);
+
+  const isArchivedTab = tab === "archived";
+  const isDeletedTab = tab === "deleted";
+
+  // Debounce search and address area inputs by 300ms
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const nextSearch = search.trim();
+      const nextArea = addressArea.trim();
+      if (nextSearch !== debouncedSearch || nextArea !== debouncedArea) {
+        setLoading(true);
+        setDebouncedSearch(nextSearch);
+        setDebouncedArea(nextArea);
+        setPage(1);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search, addressArea, debouncedSearch, debouncedArea]);
 
   const activeIdTarget = reviewTarget || detailTarget;
   const activeIdVolunteerId = activeIdTarget?.id ?? null;
@@ -156,15 +199,23 @@ export default function VolunteersPage() {
 
   useEffect(() => {
     let active = true;
-    getVolunteers({
-      status,
+    const queryParams = {
       skill,
       availability,
-      address_area: addressArea,
-      search,
+      address_area: debouncedArea,
+      search: debouncedSearch,
       page,
       per_page: 10,
-    })
+    };
+    if (isArchivedTab) {
+      queryParams.archived = "true";
+    } else if (isDeletedTab) {
+      queryParams.deleted = "true";
+    } else if (tab) {
+      queryParams.status = tab;
+    }
+
+    getVolunteers(queryParams)
       .then((res) => {
         if (!active) return;
         setVolunteers(Array.isArray(res?.data) ? res.data : []);
@@ -182,7 +233,7 @@ export default function VolunteersPage() {
     return () => {
       active = false;
     };
-  }, [status, skill, availability, addressArea, search, page, reloadTick]);
+  }, [tab, isArchivedTab, isDeletedTab, skill, availability, debouncedArea, debouncedSearch, page, reloadTick]);
 
   useEffect(() => {
     if (!detailTarget) return undefined;
@@ -240,6 +291,34 @@ export default function VolunteersPage() {
     }
   }
 
+  async function handleLifecycleConfirm() {
+    if (!lifecycleModal) return;
+    const { type, volunteer } = lifecycleModal;
+    setLifecycleSaving(true);
+    setLifecycleError("");
+    try {
+      if (type === "reactivate") {
+        await reactivateVolunteer(volunteer.id);
+        setNotice(`${volunteer.name} has been reactivated and returned to the active roster.`);
+      } else if (type === "restore") {
+        await restoreVolunteer(volunteer.id);
+        setNotice(`${volunteer.name}'s account has been restored within the 60-day recovery window.`);
+      } else {
+        await archiveVolunteer(volunteer.id, "manual_archive");
+        setNotice(`${volunteer.name} has been moved to Archived volunteers.`);
+      }
+      setLifecycleModal(null);
+      setDetailTarget(null);
+      setLoading(true);
+      setReloadTick((t) => t + 1);
+      refreshPendingCount();
+    } catch (err) {
+      setLifecycleError(err instanceof Error ? err.message : "Unable to update volunteer account.");
+    } finally {
+      setLifecycleSaving(false);
+    }
+  }
+
   const skillOptions = [
     { value: "", label: "All skills" },
     ...skills.map((item) => ({ value: String(item.id), label: item.name })),
@@ -252,7 +331,7 @@ export default function VolunteersPage() {
       render: (_, row) => (
         <div className={styles.volunteerCell}>
           <span className={styles.avatar}>{getInitials(row.name)}</span>
-          <div>
+          <div className={styles.volunteerMeta}>
             <strong>{row.name}</strong>
             <small>{row.email}</small>
           </div>
@@ -262,41 +341,113 @@ export default function VolunteersPage() {
     {
       key: "skills",
       label: "SKILLS",
+      wrap: true,
       render: (list) => (
         <div className={styles.skillList}>
-          {(list || []).slice(0, 3).map((item) => (
-            <span key={item.id || item.name} className={styles.skillChip}>{item.name}</span>
-          ))}
-          {list && list.length > 3 && (
-            <span className={styles.skillChip}>+{list.length - 3}</span>
+          {(list || []).length > 0 ? (
+            <>
+              {list.slice(0, 3).map((item) => (
+                <span key={item.id || item.name} className={styles.skillChip}>{item.name}</span>
+              ))}
+              {list.length > 3 && (
+                <span className={styles.skillChip}>+{list.length - 3}</span>
+              )}
+            </>
+          ) : (
+            <span className={styles.mutedText}>—</span>
           )}
         </div>
       ),
     },
-    {
-      key: "availability",
-      label: "AVAILABILITY",
-      render: (val) => <Badge variant="neutral">{formatAvailability(val)}</Badge>,
-    },
-    {
-      key: "status",
-      label: "ACCOUNT STATUS",
-      render: (val) => <Badge variant={statusVariant(val)}>{statusLabel(val)}</Badge>,
-    },
-    {
-      key: "created_at",
-      label: "REGISTERED",
-      render: (val) => <span className={styles.mutedText}>{formatDateTime(val)}</span>,
-    },
+    ...(isArchivedTab
+      ? [
+          {
+            key: "archive_reason",
+            label: "ARCHIVE STATUS",
+            render: (val, row) => (
+              <div className={styles.lifecycleCell}>
+                <Badge variant="neutral">{formatArchiveReason(val)}</Badge>
+                {row.last_login_at && (
+                  <small className={styles.mutedText}>Last login {formatDate(row.last_login_at)}</small>
+                )}
+              </div>
+            ),
+          },
+          {
+            key: "archived_at",
+            label: "ARCHIVED",
+            render: (val) => <span className={styles.mutedText}>{formatDateTime(val)}</span>,
+          },
+        ]
+      : isDeletedTab
+        ? [
+            {
+              key: "deleted_at",
+              label: "DEACTIVATED",
+              render: (val) => {
+                const daysLeft = getGraceDaysLeft(val);
+                return (
+                  <div className={styles.lifecycleCell}>
+                    <Badge variant="warning">
+                      {daysLeft !== null ? `${daysLeft}d left to restore` : "Soft deleted"}
+                    </Badge>
+                    <small className={styles.mutedText}>{formatDateTime(val)}</small>
+                  </div>
+                );
+              },
+            },
+          ]
+        : [
+            {
+              key: "availability",
+              label: "AVAILABILITY",
+              render: (val) => <Badge variant="neutral">{formatAvailability(val)}</Badge>,
+            },
+            {
+              key: "status",
+              label: "STATUS",
+              render: (val) => <Badge variant={statusVariant(val)}>{statusLabel(val)}</Badge>,
+            },
+            {
+              key: "created_at",
+              label: "REGISTERED",
+              render: (val) => <span className={styles.mutedText}>{formatDate(val)}</span>,
+            },
+          ]),
     {
       key: "actions",
       label: "ACTIONS",
+      stickyRight: true,
       render: (_, row) => (
         <div className={styles.rowActions}>
-          {row.status === "pending" && (
-            <Button size="small" variant="primary" onClick={() => openReview(row)}>
-              Review
+          {isArchivedTab ? (
+            <Button
+              size="small"
+              variant="success"
+              onClick={() => {
+                setLifecycleError("");
+                setLifecycleModal({ type: "reactivate", volunteer: row });
+              }}
+            >
+              Reactivate
             </Button>
+          ) : isDeletedTab ? (
+            <Button
+              size="small"
+              variant="primary"
+              onClick={() => {
+                setLifecycleError("");
+                setLifecycleModal({ type: "restore", volunteer: row });
+              }}
+            >
+              Restore
+            </Button>
+          ) : (
+            row.status === "pending" && (
+              <Button size="small" variant="primary" onClick={() => openReview(row)}>
+                Review
+              </Button>
+            )
           )}
           <Button size="small" variant="secondary" onClick={() => setDetailTarget(row)}>
             View profile
@@ -314,7 +465,7 @@ export default function VolunteersPage() {
     <div className={styles.page}>
       <div className={styles.headerBlock}>
         <h1>Volunteer account approval</h1>
-        <p>Review applications, search the roster, and filter by skills, area, and availability.</p>
+        <p>Review applications, search the roster, manage archived or deactivated accounts, and filter by skills or area.</p>
       </div>
 
       {notice && (
@@ -337,7 +488,7 @@ export default function VolunteersPage() {
             <div>
               <span className={styles.summaryLabel}>Registered volunteers</span>
               <strong className={styles.summaryValue}>{summary.total}</strong>
-              <small className={styles.summaryNote}>Live system total</small>
+              <small className={styles.summaryNote}>Active roster total</small>
             </div>
           </div>
         </Card>
@@ -371,23 +522,25 @@ export default function VolunteersPage() {
       <Card className={styles.tableCard}>
         <div className={styles.toolbar}>
           <div className={styles.tabs} role="tablist" aria-label="Filter by status">
-            {STATUS_TABS.map((tab) => {
-              const countKey = tab.value || "total";
-              const tabCount = summary[countKey] ?? 0;
+            {STATUS_TABS.map((item) => {
+              const tabCount = item.countKey ? summary[item.countKey] ?? 0 : null;
               return (
                 <button
-                  key={tab.value || "all"}
+                  key={item.value || "all"}
                   type="button"
                   role="tab"
-                  aria-selected={status === tab.value}
-                  className={`${styles.tab} ${status === tab.value ? styles.tabActive : ""}`.trim()}
+                  aria-selected={tab === item.value}
+                  className={`${styles.tab} ${tab === item.value ? styles.tabActive : ""}`.trim()}
                   onClick={() => {
-                    setStatus(tab.value);
-                    setPage(1);
+                    if (tab !== item.value) {
+                      setLoading(true);
+                      setTab(item.value);
+                      setPage(1);
+                    }
                   }}
                 >
-                  <span>{tab.label}</span>
-                  <span className={styles.tabCount}>{tabCount}</span>
+                  <span>{item.label}</span>
+                  {tabCount !== null && <span className={styles.tabCount}>{tabCount}</span>}
                 </button>
               );
             })}
@@ -400,10 +553,7 @@ export default function VolunteersPage() {
               placeholder="Search name, email, contact…"
               aria-label="Search volunteers"
               value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) => setSearch(event.target.value)}
             />
             <input
               type="text"
@@ -411,36 +561,53 @@ export default function VolunteersPage() {
               placeholder="Filter area (e.g. Zone 1)"
               aria-label="Filter by address area"
               value={addressArea}
-              onChange={(event) => {
-                setAddressArea(event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) => setAddressArea(event.target.value)}
             />
             <Select
               aria-label="Filter by skill"
               options={skillOptions}
               value={skill}
               onChange={(event) => {
+                setLoading(true);
                 setSkill(event.target.value);
                 setPage(1);
               }}
             />
-            <Select
-              aria-label="Filter by availability"
-              options={AVAILABILITY_OPTIONS}
-              value={availability}
-              onChange={(event) => {
-                setAvailability(event.target.value);
-                setPage(1);
-              }}
-            />
+            {!isArchivedTab && !isDeletedTab && (
+              <Select
+                aria-label="Filter by availability"
+                options={AVAILABILITY_OPTIONS}
+                value={availability}
+                onChange={(event) => {
+                  setLoading(true);
+                  setAvailability(event.target.value);
+                  setPage(1);
+                }}
+              />
+            )}
           </div>
         </div>
+
+        {loading && (
+          <div className={styles.loadingBar} role="status" aria-live="polite">
+            <span className={styles.spinner} aria-hidden="true" />
+            <span>Updating volunteers list…</span>
+          </div>
+        )}
 
         <Table
           columns={columns}
           rows={volunteers}
-          emptyMessage={loading ? "Loading volunteers…" : "No volunteers match the selected filters."}
+          loading={loading}
+          emptyMessage={
+            loading
+              ? "Loading volunteers…"
+              : isArchivedTab
+                ? "No archived or sleeping volunteers found."
+                : isDeletedTab
+                  ? "No deactivated accounts within the 60-day recovery window."
+                  : "No volunteers match the selected filters."
+          }
         />
 
         <div className={styles.pagination}>
@@ -452,7 +619,10 @@ export default function VolunteersPage() {
               type="button"
               className={styles.pageBtn}
               disabled={meta.page <= 1 || loading}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => {
+                setLoading(true);
+                setPage((p) => Math.max(1, p - 1));
+              }}
             >
               Previous
             </button>
@@ -461,7 +631,12 @@ export default function VolunteersPage() {
                 key={num}
                 type="button"
                 className={`${styles.pageBtn} ${num === meta.page ? styles.pageBtnActive : ""}`.trim()}
-                onClick={() => setPage(num)}
+                onClick={() => {
+                  if (num !== page) {
+                    setLoading(true);
+                    setPage(num);
+                  }
+                }}
                 disabled={loading}
               >
                 {num}
@@ -471,7 +646,10 @@ export default function VolunteersPage() {
               type="button"
               className={styles.pageBtn}
               disabled={meta.page >= meta.last_page || loading}
-              onClick={() => setPage((p) => Math.min(meta.last_page, p + 1))}
+              onClick={() => {
+                setLoading(true);
+                setPage((p) => Math.min(meta.last_page, p + 1));
+              }}
             >
               Next
             </button>
@@ -598,6 +776,55 @@ export default function VolunteersPage() {
         )}
       </Modal>
 
+      {/* Lifecycle Confirmation Modal (Archive / Reactivate / Restore) */}
+      <Modal
+        open={Boolean(lifecycleModal)}
+        onClose={() => !lifecycleSaving && setLifecycleModal(null)}
+        title={
+          lifecycleModal?.type === "reactivate"
+            ? "Reactivate archived volunteer?"
+            : lifecycleModal?.type === "restore"
+              ? "Restore deactivated account?"
+              : "Archive volunteer account?"
+        }
+        subtitle={
+          lifecycleModal?.type === "reactivate"
+            ? "Returns this volunteer to the active Barangay Santolan roster."
+            : lifecycleModal?.type === "restore"
+              ? "Re-enables login before the 60-day RA 10173 anonymization deadline."
+              : "Moves this volunteer to the Archived tab while keeping participation history intact."
+        }
+        icon={<Icon name="users" />}
+      >
+        {lifecycleModal && (
+          <div className={styles.confirmBody}>
+            <div className={styles.confirmSummary}>
+              <strong>{lifecycleModal.volunteer.name}</strong>
+              <p>{lifecycleModal.volunteer.email} · {lifecycleModal.volunteer.address_area || "Barangay Santolan"}</p>
+            </div>
+            {lifecycleError && <p className={styles.actionError} role="alert">{lifecycleError}</p>}
+            <div className={styles.reviewActions}>
+              <Button variant="secondary" disabled={lifecycleSaving} onClick={() => setLifecycleModal(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant={lifecycleModal.type === "archive" ? "danger" : "success"}
+                disabled={lifecycleSaving}
+                onClick={handleLifecycleConfirm}
+              >
+                {lifecycleSaving
+                  ? "Updating…"
+                  : lifecycleModal.type === "reactivate"
+                    ? "Confirm reactivate"
+                    : lifecycleModal.type === "restore"
+                      ? "Confirm restore"
+                      : "Confirm archive"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       {/* Volunteer Detail Panel Slide-over Drawer */}
       {detailTarget && (
         <div
@@ -631,6 +858,8 @@ export default function VolunteersPage() {
                   <div className={styles.drawerBadges}>
                     <Badge variant={statusVariant(detailTarget.status)}>{statusLabel(detailTarget.status)}</Badge>
                     <Badge variant="neutral">{formatAvailability(detailTarget.availability)}</Badge>
+                    {detailTarget.archived_at && <Badge variant="warning">Archived</Badge>}
+                    {detailTarget.deleted_at && <Badge variant="danger">Deactivated</Badge>}
                     {detailTarget.is_resident && <Badge variant="primary">Santolan Resident</Badge>}
                   </div>
                 </div>
@@ -650,6 +879,9 @@ export default function VolunteersPage() {
                   </div>
                   <div><dt>Training</dt><dd>{detailTarget.training || "None listed"}</dd></div>
                   <div><dt>Registered</dt><dd>{formatDateTime(detailTarget.created_at)}</dd></div>
+                  {detailTarget.last_login_at && (
+                    <div><dt>Last login</dt><dd>{formatDateTime(detailTarget.last_login_at)}</dd></div>
+                  )}
                 </dl>
               </div>
 
@@ -675,7 +907,7 @@ export default function VolunteersPage() {
                     </a>
                   ) : (
                     <span className={styles.mutedText}>
-                      {idDocState.error || "No valid ID photo uploaded for this volunteer."}
+                      {idDocState.error || "No valid ID photo uploaded (or purged after 30-day RA 10173 retention)."}
                     </span>
                   )}
                 </div>
@@ -696,20 +928,29 @@ export default function VolunteersPage() {
                 </div>
               </div>
 
-              <div className={`${styles.verifyBox} ${detailTarget.status === "rejected" ? styles.verifyBoxDanger : ""}`.trim()}>
+              <div className={`${styles.verifyBox} ${detailTarget.status === "rejected" || detailTarget.deleted_at ? styles.verifyBoxDanger : ""}`.trim()}>
                 <div>
                   <strong>
-                    {detailTarget.status === "approved" && "Eligibility & consent verified"}
-                    {detailTarget.status === "pending" && "Pending administrator review"}
-                    {detailTarget.status === "rejected" && "Application rejected"}
+                    {detailTarget.deleted_at
+                      ? "Account deactivated (60-day recovery window)"
+                      : detailTarget.archived_at
+                        ? `Archived (${formatArchiveReason(detailTarget.archive_reason)})`
+                        : detailTarget.status === "approved"
+                          ? "Eligibility & consent verified"
+                          : detailTarget.status === "pending"
+                            ? "Pending administrator review"
+                            : "Application rejected"}
                   </strong>
                   <p>
-                    {detailTarget.status === "approved" &&
-                      `Approved on ${formatDateTime(detailTarget.approved_at)}`}
-                    {detailTarget.status === "pending" &&
-                      "Awaiting approval by an authorized Barangay Santolan administrator."}
-                    {detailTarget.status === "rejected" &&
-                      (detailTarget.rejection_reason || "No rejection reason provided.")}
+                    {detailTarget.deleted_at
+                      ? `Deactivated on ${formatDateTime(detailTarget.deleted_at)}. Personal data will be anonymized after 60 days unless restored.`
+                      : detailTarget.archived_at
+                        ? `Archived on ${formatDateTime(detailTarget.archived_at)}. Reactivate anytime if the volunteer returns.`
+                        : detailTarget.status === "approved"
+                          ? `Approved on ${formatDateTime(detailTarget.approved_at)}`
+                          : detailTarget.status === "pending"
+                            ? "Awaiting approval by an authorized Barangay Santolan administrator."
+                            : detailTarget.rejection_reason || "No rejection reason provided."}
                   </p>
                 </div>
                 <Badge variant={statusVariant(detailTarget.status)}>{statusLabel(detailTarget.status)}</Badge>
@@ -718,12 +959,42 @@ export default function VolunteersPage() {
 
             <footer className={styles.drawerFooter}>
               <Button variant="secondary" onClick={() => setDetailTarget(null)}>Close</Button>
-              {detailTarget.status === "pending" && (
+              {detailTarget.archived_at ? (
+                <Button
+                  variant="success"
+                  onClick={() => {
+                    setLifecycleError("");
+                    setLifecycleModal({ type: "reactivate", volunteer: detailTarget });
+                  }}
+                >
+                  Reactivate
+                </Button>
+              ) : detailTarget.deleted_at ? (
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setLifecycleError("");
+                    setLifecycleModal({ type: "restore", volunteer: detailTarget });
+                  }}
+                >
+                  Restore account
+                </Button>
+              ) : detailTarget.status === "pending" ? (
                 <>
                   <Button variant="danger" onClick={() => openReview(detailTarget)}>Reject</Button>
                   <Button variant="success" onClick={() => openReview(detailTarget)}>Approve</Button>
                 </>
-              )}
+              ) : detailTarget.status === "approved" ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setLifecycleError("");
+                    setLifecycleModal({ type: "archive", volunteer: detailTarget });
+                  }}
+                >
+                  Archive
+                </Button>
+              ) : null}
             </footer>
           </aside>
         </div>

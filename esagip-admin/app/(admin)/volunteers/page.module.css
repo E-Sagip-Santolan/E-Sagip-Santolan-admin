@@ -192,6 +192,10 @@
   gap: 10px;
 }
 
+.volunteerMeta {
+  min-width: 0;
+}
+
 .volunteerCell strong,
 .volunteerCell small {
   display: block;
@@ -219,6 +223,65 @@
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+  max-width: 220px;
+}
+
+.lifecycleCell {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.loadingBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 6px 11px;
+  border: 1px solid #dbeafe;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgb(52 120 246 / 28%);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.confirmBody {
+  display: grid;
+  gap: 14px;
+}
+
+.confirmSummary {
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+}
+
+.confirmSummary strong {
+  display: block;
+  font-size: var(--font-size-sm);
+}
+
+.confirmSummary p {
+  margin: 4px 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
 }
 
 .skillChip {

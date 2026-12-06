@@ -91,8 +91,9 @@ export default function AttendancePage() {
   // Row confirm / reject action state
   const [reviewingId, setReviewingId] = useState(null);
 
-  // Manual Confirmation Modal state
+  // Manual Confirmation / Release & Confirm Early Modal state
   const [manualOpen, setManualOpen] = useState(false);
+  const [manualContext, setManualContext] = useState(null); // null | { mode: "release", userId, volunteerName, operationId, operationTitle }
   const [manualOpId, setManualOpId] = useState("");
   const [manualSignups, setManualSignups] = useState([]);
   const [manualSignupsLoading, setManualSignupsLoading] = useState(false);
@@ -180,13 +181,23 @@ export default function AttendancePage() {
         if (!active) return;
         const list = Array.isArray(res?.data) ? res.data : [];
         setManualSignups(list);
-        setManualUserId(list[0] ? String(list[0].user_id) : "");
+        setManualUserId((prev) => {
+          if (prev && list.some((s) => String(s.user_id) === String(prev))) {
+            return prev;
+          }
+          if (manualContext?.mode === "release" && String(manualContext.operationId) === String(manualOpId)) {
+            return String(manualContext.userId);
+          }
+          return list[0] ? String(list[0].user_id) : "";
+        });
       })
       .catch((err) => {
         if (active) {
           setManualSignups([]);
-          setManualUserId("");
-          setManualErrorMsg(err instanceof Error ? err.message : "Unable to load signed-up volunteers.");
+          if (!(manualContext?.mode === "release" && String(manualContext.operationId) === String(manualOpId))) {
+            setManualUserId("");
+            setManualErrorMsg(err instanceof Error ? err.message : "Unable to load signed-up volunteers.");
+          }
         }
       })
       .finally(() => {
@@ -196,7 +207,7 @@ export default function AttendancePage() {
     return () => {
       active = false;
     };
-  }, [manualOpen, manualOpId]);
+  }, [manualOpen, manualOpId, manualContext]);
 
   const selectedCodeOp =
     operations.find((op) => String(op.id) === String(codeOpId)) || operations[0] || null;
@@ -269,10 +280,31 @@ export default function AttendancePage() {
       ? toDatetimeLocal(defaultOp.ends_at)
       : toDatetimeLocal(now.toISOString());
 
+    setManualContext(null);
     setManualOpId(defaultOp ? String(defaultOp.id) : "");
     setManualUserId("");
     setManualCheckin(defaultIn);
     setManualCheckout(defaultOut);
+    setManualErrors({});
+    setManualErrorMsg("");
+    setManualOpen(true);
+  }
+
+  function openReleaseEarlyModal(row) {
+    const checkinMs = row.checkin_at ? new Date(row.checkin_at).getTime() : Date.now() - 60 * 60 * 1000;
+    const checkoutMs = Math.max(Date.now(), Number.isNaN(checkinMs) ? Date.now() : checkinMs + 60 * 1000);
+
+    setManualContext({
+      mode: "release",
+      userId: String(row.user_id),
+      volunteerName: row.volunteer_name || `Volunteer #${row.user_id}`,
+      operationId: String(row.operation_id),
+      operationTitle: row.operation_title || `Operation #${row.operation_id}`,
+    });
+    setManualOpId(String(row.operation_id));
+    setManualUserId(String(row.user_id));
+    setManualCheckin(toDatetimeLocal(row.checkin_at || new Date(checkinMs).toISOString()));
+    setManualCheckout(toDatetimeLocal(new Date(checkoutMs).toISOString()));
     setManualErrors({});
     setManualErrorMsg("");
     setManualOpen(true);
@@ -304,8 +336,13 @@ export default function AttendancePage() {
         checkin_at: new Date(manualCheckin).toISOString(),
         checkout_at: new Date(manualCheckout).toISOString(),
       });
-      setNotice("Manual attendance recorded and confirmed.");
+      setNotice(
+        manualContext?.mode === "release"
+          ? `Released early and confirmed attendance for ${manualContext.volunteerName}.`
+          : "Manual attendance recorded and confirmed.",
+      );
       setManualOpen(false);
+      setManualContext(null);
       setLoading(true);
       setReloadTick((t) => t + 1);
     } catch (err) {
@@ -334,6 +371,56 @@ export default function AttendancePage() {
 
   const manualEligibleOps = operations.filter((op) => op.status !== "cancelled");
 
+  const manualOperationOptions = (() => {
+    const base = manualEligibleOps.map((op) => ({
+      value: String(op.id),
+      label: `${op.title} (${statusLabel(op.display_status || op.status)})`,
+    }));
+    if (
+      manualContext?.mode === "release" &&
+      manualContext.operationId &&
+      !base.some((o) => o.value === String(manualContext.operationId))
+    ) {
+      base.unshift({
+        value: String(manualContext.operationId),
+        label: manualContext.operationTitle,
+      });
+    }
+    return base;
+  })();
+
+  const manualVolunteerOptions = (() => {
+    if (manualSignups.length > 0) {
+      const opts = manualSignups.map((s) => ({
+        value: String(s.user_id),
+        label: `${s.name} (${s.email})`,
+      }));
+      if (
+        manualContext?.mode === "release" &&
+        manualContext.userId &&
+        !opts.some((o) => o.value === String(manualContext.userId))
+      ) {
+        opts.unshift({
+          value: String(manualContext.userId),
+          label: manualContext.volunteerName,
+        });
+      }
+      return opts;
+    }
+    if (manualContext?.mode === "release" && manualContext.userId) {
+      return [
+        {
+          value: String(manualContext.userId),
+          label: manualContext.volunteerName,
+        },
+      ];
+    }
+    if (manualSignupsLoading) {
+      return [{ value: "", label: "Loading signed-up volunteers…" }];
+    }
+    return [{ value: "", label: "No active sign-ups for this operation" }];
+  })();
+
   const columns = [
     {
       key: "volunteer_name",
@@ -353,16 +440,42 @@ export default function AttendancePage() {
     {
       key: "checkin_at",
       label: "CHECK-IN",
-      render: (val) => <span className={styles.mutedText}>{formatDateTime(val)}</span>,
+      wrap: true,
+      render: (val, row) => (
+        <div className={styles.timeCell}>
+          <span className={styles.mutedText}>
+            {formatDateTime(row.recorded_offline && row.client_recorded_at ? row.client_recorded_at : val)}
+          </span>
+          {row.recorded_offline && (
+            <small className={styles.offlineMeta}>
+              Device time · Synced {formatDateTime(row.synced_at || val)}
+            </small>
+          )}
+        </div>
+      ),
     },
     {
       key: "checkout_at",
       label: "CHECK-OUT",
-      render: (val, row) => (
-        <span className={styles.mutedText}>
-          {val ? formatDateTime(val) : row.status === "absent" ? "—" : "Not checked out"}
-        </span>
-      ),
+      wrap: true,
+      render: (val, row) => {
+        const displayOut = row.recorded_offline && row.client_checkout_at ? row.client_checkout_at : val;
+        if (displayOut) {
+          return (
+            <div className={styles.timeCell}>
+              <span className={styles.mutedText}>{formatDateTime(displayOut)}</span>
+              {row.recorded_offline && row.client_checkout_at && (
+                <small className={styles.offlineMeta}>Device check-out</small>
+              )}
+            </div>
+          );
+        }
+        return (
+          <span className={styles.mutedText}>
+            {row.status === "absent" ? "—" : "Not checked out"}
+          </span>
+        );
+      },
     },
     {
       key: "hours",
@@ -372,10 +485,13 @@ export default function AttendancePage() {
     {
       key: "source",
       label: "SOURCE",
-      render: (val) => (
-        <Badge variant={val === "manual" ? "primary" : "neutral"}>
-          {val === "manual" ? "Manual" : "App"}
-        </Badge>
+      render: (val, row) => (
+        <div className={styles.sourceCell}>
+          <Badge variant={val === "manual" ? "primary" : "neutral"}>
+            {val === "manual" ? "Manual" : "App"}
+          </Badge>
+          {row.recorded_offline && <Badge variant="warning">Offline</Badge>}
+        </div>
       ),
     },
     {
@@ -386,17 +502,33 @@ export default function AttendancePage() {
     {
       key: "actions",
       label: "ACTIONS",
-      render: (_, row) =>
-        row.status === "pending" ? (
+      stickyRight: true,
+      render: (_, row) => {
+        if (row.status !== "pending") {
+          return <span className={styles.mutedText}>Reviewed</span>;
+        }
+        const awaitingCheckout = Boolean(row.checkin_at) && !row.checkout_at;
+        return (
           <div className={styles.rowActions}>
-            <Button
-              size="small"
-              variant="success"
-              disabled={reviewingId === row.id}
-              onClick={() => handleReviewRow(row, "confirm")}
-            >
-              {reviewingId === row.id ? "…" : "Confirm"}
-            </Button>
+            {awaitingCheckout ? (
+              <Button
+                size="small"
+                variant="primary"
+                disabled={reviewingId === row.id}
+                onClick={() => openReleaseEarlyModal(row)}
+              >
+                Release &amp; Confirm Early
+              </Button>
+            ) : (
+              <Button
+                size="small"
+                variant="success"
+                disabled={reviewingId === row.id}
+                onClick={() => handleReviewRow(row, "confirm")}
+              >
+                {reviewingId === row.id ? "…" : "Confirm"}
+              </Button>
+            )}
             <Button
               size="small"
               variant="danger"
@@ -406,9 +538,8 @@ export default function AttendancePage() {
               Reject
             </Button>
           </div>
-        ) : (
-          <span className={styles.mutedText}>Reviewed</span>
-        ),
+        );
+      },
     },
   ];
 
@@ -558,8 +689,11 @@ export default function AttendancePage() {
                 aria-selected={statusFilter === tab.value}
                 className={`${styles.tab} ${statusFilter === tab.value ? styles.tabActive : ""}`.trim()}
                 onClick={() => {
-                  setStatusFilter(tab.value);
-                  setPage(1);
+                  if (statusFilter !== tab.value) {
+                    setLoading(true);
+                    setStatusFilter(tab.value);
+                    setPage(1);
+                  }
                 }}
               >
                 {tab.label}
@@ -573,6 +707,7 @@ export default function AttendancePage() {
               options={operationFilterOptions}
               value={operationFilter}
               onChange={(event) => {
+                setLoading(true);
                 setOperationFilter(event.target.value);
                 if (event.target.value) setCodeOpId(event.target.value);
                 setPage(1);
@@ -581,9 +716,17 @@ export default function AttendancePage() {
           </div>
         </div>
 
+        {loading && records.length > 0 && (
+          <div className={styles.loadingBar} role="status" aria-live="polite">
+            <span className={styles.spinner} aria-hidden="true" />
+            <span>Updating attendance records…</span>
+          </div>
+        )}
+
         <Table
           columns={columns}
           rows={records}
+          loading={loading}
           emptyMessage={
             loading
               ? "Loading attendance records…"
@@ -600,7 +743,10 @@ export default function AttendancePage() {
               type="button"
               className={styles.pageBtn}
               disabled={meta.page <= 1 || loading}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => {
+                setLoading(true);
+                setPage((p) => Math.max(1, p - 1));
+              }}
             >
               Previous
             </button>
@@ -609,7 +755,12 @@ export default function AttendancePage() {
                 key={num}
                 type="button"
                 className={`${styles.pageBtn} ${num === meta.page ? styles.pageBtnActive : ""}`.trim()}
-                onClick={() => setPage(num)}
+                onClick={() => {
+                  if (num !== meta.page) {
+                    setLoading(true);
+                    setPage(num);
+                  }
+                }}
                 disabled={loading}
               >
                 {num}
@@ -619,7 +770,10 @@ export default function AttendancePage() {
               type="button"
               className={styles.pageBtn}
               disabled={meta.page >= meta.last_page || loading}
-              onClick={() => setPage((p) => Math.min(meta.last_page, p + 1))}
+              onClick={() => {
+                setLoading(true);
+                setPage((p) => Math.min(meta.last_page, p + 1));
+              }}
             >
               Next
             </button>
@@ -655,12 +809,25 @@ export default function AttendancePage() {
         </div>
       </Modal>
 
-      {/* Manual Confirmation Modal */}
+      {/* Manual Confirmation / Release & Confirm Early Modal */}
       <Modal
         open={manualOpen}
-        onClose={() => !manualSaving && setManualOpen(false)}
-        title="Manual attendance confirmation"
-        subtitle="Record a confirmed attendance entry for a signed-up volunteer who could not check in via the mobile app."
+        onClose={() => {
+          if (!manualSaving) {
+            setManualOpen(false);
+            setManualContext(null);
+          }
+        }}
+        title={
+          manualContext?.mode === "release"
+            ? "Release & confirm volunteer early"
+            : "Manual attendance confirmation"
+        }
+        subtitle={
+          manualContext?.mode === "release"
+            ? "Check out this volunteer now and confirm their duty hours in one step. Their mobile app will show Cleared & Confirmed."
+            : "Record a confirmed attendance entry for a signed-up volunteer who could not check in via the mobile app."
+        }
         icon={<Icon name="attendance" />}
         size="wide"
       >
@@ -672,10 +839,8 @@ export default function AttendancePage() {
               <Select
                 label="Operation"
                 value={manualOpId}
-                options={manualEligibleOps.map((op) => ({
-                  value: String(op.id),
-                  label: `${op.title} (${statusLabel(op.display_status || op.status)})`,
-                }))}
+                disabled={manualContext?.mode === "release"}
+                options={manualOperationOptions}
                 onChange={(event) => {
                   const nextId = event.target.value;
                   setManualOpId(nextId);
@@ -693,17 +858,12 @@ export default function AttendancePage() {
               <Select
                 label="Signed-up volunteer"
                 value={manualUserId}
-                disabled={manualSignupsLoading || manualSignups.length === 0}
-                options={
-                  manualSignupsLoading
-                    ? [{ value: "", label: "Loading signed-up volunteers…" }]
-                    : manualSignups.length > 0
-                      ? manualSignups.map((s) => ({
-                          value: String(s.user_id),
-                          label: `${s.name} (${s.email})`,
-                        }))
-                      : [{ value: "", label: "No active sign-ups for this operation" }]
+                disabled={
+                  manualContext?.mode === "release" ||
+                  (manualSignupsLoading && manualVolunteerOptions.length === 0) ||
+                  (manualSignups.length === 0 && !manualContext)
                 }
+                options={manualVolunteerOptions}
                 onChange={(event) => setManualUserId(event.target.value)}
               />
               {manualErrors.user_id && (
@@ -730,23 +890,44 @@ export default function AttendancePage() {
           </div>
 
           <div className={styles.manualNote}>
-            <strong>Saved as confirmed (manual)</strong>
+            <strong>
+              {manualContext?.mode === "release"
+                ? "Immediate early release & confirmation"
+                : "Saved as confirmed (manual)"}
+            </strong>
             <p>
-              This immediately marks the volunteer&apos;s attendance as confirmed with source{" "}
-              <code>manual</code> and credits the calculated hours to their history.
+              {manualContext?.mode === "release"
+                ? "This records the volunteer's check-out time, marks their attendance as confirmed, and credits their worked hours immediately."
+                : (
+                  <>
+                    This immediately marks the volunteer&apos;s attendance as confirmed with source{" "}
+                    <code>manual</code> and credits the calculated hours to their history.
+                  </>
+                )}
             </p>
           </div>
 
           <div className={styles.modalActions}>
-            <Button variant="secondary" disabled={manualSaving} onClick={() => setManualOpen(false)}>
+            <Button
+              variant="secondary"
+              disabled={manualSaving}
+              onClick={() => {
+                setManualOpen(false);
+                setManualContext(null);
+              }}
+            >
               Cancel
             </Button>
             <Button
               type="submit"
               variant="success"
-              disabled={manualSaving || manualSignupsLoading || !manualUserId}
+              disabled={manualSaving || (!manualContext && manualSignupsLoading) || !manualUserId}
             >
-              {manualSaving ? "Saving…" : "Save confirmed attendance"}
+              {manualSaving
+                ? "Saving…"
+                : manualContext?.mode === "release"
+                  ? "Release & confirm attendance"
+                  : "Save confirmed attendance"}
             </Button>
           </div>
         </form>

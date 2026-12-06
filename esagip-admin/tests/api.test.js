@@ -173,3 +173,26 @@ test("AuthGuard configures 30-minute inactivity timeout and required activity ev
     assert.ok(source.includes(`"${evt}"`), `Missing activity listener for ${evt}`);
   }
 });
+
+test("E-Sagip 1.2 attendance fixture and API helpers support offline sync and archiving", () => {
+  const offlineRow = attendance.find((r) => r.recorded_offline === true);
+  assert.ok(offlineRow, "Expected at least one recorded_offline attendance fixture");
+  assert.equal(typeof offlineRow.client_recorded_at, "string");
+  assert.equal(typeof offlineRow.synced_at, "string");
+
+  const earlyReleaseRow = attendance.find(
+    (r) => r.status === "pending" && Boolean(r.checkin_at) && !r.checkout_at,
+  );
+  assert.ok(earlyReleaseRow, "Expected a pending attendance row without checkout_at for early release");
+
+  const apiSource = fs.readFileSync(path.join(__dirname, "..", "lib", "api.js"), "utf8");
+  for (const fn of [
+    "archiveVolunteer",
+    "reactivateVolunteer",
+    "restoreVolunteer",
+    "archiveOperation",
+    "unarchiveOperation",
+  ]) {
+    assert.ok(apiSource.includes(`export async function ${fn}`), `Missing ${fn} export in lib/api.js`);
+  }
+});

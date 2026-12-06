@@ -1,0 +1,42 @@
+.track {
+  position: relative;
+  height: 3px;
+  width: 100%;
+  margin-bottom: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: transparent;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.active {
+  background: #dbeafe;
+  opacity: 1;
+}
+
+.bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -40%;
+  width: 40%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #60a5fa, var(--color-primary), #1d4ed8);
+  animation: loadingSlide 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes loadingSlide {
+  0% {
+    left: -40%;
+    width: 35%;
+  }
+  50% {
+    left: 35%;
+    width: 45%;
+  }
+  100% {
+    left: 100%;
+    width: 30%;
+  }
+}

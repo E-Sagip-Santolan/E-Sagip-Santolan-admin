@@ -7,11 +7,15 @@ import Button from "@/components/Button";
 import Card from "@/components/Card";
 import Icon from "@/components/Icon";
 import Input from "@/components/Input";
+import LoadingBar from "@/components/LoadingBar";
 import NoAccess from "@/components/NoAccess";
 import Select from "@/components/Select";
+import { TableSkeleton } from "@/components/Skeleton";
 import Table from "@/components/Table";
-import { downloadActivityLogsCsv, getActivityLogs } from "@/lib/api";
+import { useToast } from "@/components/ToastProvider";
+import { downloadActivityLogsCsv, getActivityLogs, isAbortError } from "@/lib/api";
 import { can } from "@/lib/auth";
+import { getCached, makeCacheKey, setCached } from "@/lib/cache";
 import { formatDateTime } from "@/lib/rbac";
 import styles from "./page.module.css";
 
@@ -47,11 +51,13 @@ function formatActionLabel(action) {
 
 export default function ActivityLogsPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const hasAccess = can("activity_logs", user);
 
   const [logs, setLogs] = useState([]);
   const [meta, setMeta] = useState({ page: 1, per_page: 20, total: 0, last_page: 1 });
   const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null);
   const [exporting, setExporting] = useState(false);
@@ -88,33 +94,51 @@ export default function ActivityLogsPage() {
   useEffect(() => {
     if (!hasAccess) return undefined;
     let active = true;
+    const controller = new AbortController();
+    const queryParams = {
+      module: moduleFilter,
+      search: debouncedSearch,
+      date_from: dateFrom,
+      date_to: dateTo,
+      year: yearFilter,
+      page,
+    };
+    const cacheKey = makeCacheKey("activity-logs", queryParams);
+    const cached = getCached(cacheKey);
+    if (cached) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setLogs(cached.data || []);
+        if (cached.meta) setMeta(cached.meta);
+        setHasLoadedOnce(true);
+      });
+    }
+
     (async () => {
       try {
-        const response = await getActivityLogs({
-          module: moduleFilter,
-          search: debouncedSearch,
-          date_from: dateFrom,
-          date_to: dateTo,
-          year: yearFilter,
-          page,
-        });
+        const response = await getActivityLogs(queryParams, { signal: controller.signal });
         if (active) {
+          setCached(cacheKey, response);
           setLogs(response?.data || []);
           setMeta(response?.meta || { page, per_page: 20, total: 0, last_page: 1 });
+          setHasLoadedOnce(true);
           setError("");
         }
       } catch (err) {
+        if (isAbortError(err)) return;
         if (active) {
+          setHasLoadedOnce(true);
           setError(err?.message || "Unable to load activity logs.");
         }
       } finally {
-        if (active) {
+        if (active && !controller.signal.aborted) {
           setLoading(false);
         }
       }
     })();
     return () => {
       active = false;
+      controller.abort();
     };
   }, [hasAccess, moduleFilter, debouncedSearch, dateFrom, dateTo, yearFilter, page]);
 
@@ -152,8 +176,11 @@ export default function ActivityLogsPage() {
         year: yearFilter,
       });
       setFeedback({ type: "success", text: `Downloaded ${filename}.` });
+      showToast({ message: `Exported ${filename}.`, variant: "success" });
     } catch (err) {
-      setFeedback({ type: "error", text: err?.message || "Failed to export activity logs CSV." });
+      const msg = err?.message || "Failed to export activity logs CSV.";
+      setFeedback({ type: "error", text: msg });
+      showToast({ message: msg, variant: "error" });
     } finally {
       setExporting(false);
     }
@@ -205,7 +232,7 @@ export default function ActivityLogsPage() {
         <Button
           leadingIcon={<Icon name="download" className={styles.btnIcon} />}
           onClick={handleExportCsv}
-          disabled={exporting}
+          loading={exporting}
         >
           {exporting ? "Exporting…" : "Export CSV"}
         </Button>
@@ -294,23 +321,18 @@ export default function ActivityLogsPage() {
             : "No matching audit records"
         }
       >
-        {loading && logs.length > 0 && (
-          <div className={styles.loadingBar} role="status" aria-live="polite">
-            <span className={styles.spinner} aria-hidden="true" />
-            <span>Updating activity logs…</span>
-          </div>
-        )}
+        <LoadingBar active={loading && hasLoadedOnce} label="Updating activity logs" />
 
-        <Table
-          columns={columns}
-          rows={logs}
-          loading={loading}
-          emptyMessage={
-            loading
-              ? "Loading activity logs…"
-              : "No activity log entries match the current filters."
-          }
-        />
+        {loading && !hasLoadedOnce ? (
+          <TableSkeleton rows={6} columns={5} />
+        ) : (
+          <Table
+            columns={columns}
+            rows={logs}
+            loading={loading}
+            emptyMessage="No activity log entries match the current filters."
+          />
+        )}
 
         <div className={styles.pagination}>
           <span className={styles.pageMeta}>

@@ -145,6 +145,16 @@
   cursor: pointer;
   font-size: var(--font-size-xs);
   font-weight: 600;
+  transition: background-color 120ms ease, color 120ms ease, transform 80ms ease;
+}
+
+.tab:hover:not(.tabActive) {
+  background: rgb(255 255 255 / 65%);
+  color: var(--color-text);
+}
+
+.tab:active {
+  transform: scale(0.97);
 }
 
 .tabCount {
@@ -346,6 +356,11 @@
   cursor: pointer;
   font-size: var(--font-size-xs);
   font-weight: 600;
+  transition: background-color 120ms ease, color 120ms ease, transform 80ms ease;
+}
+
+.pageBtn:hover:not(:disabled):not(.pageBtnActive) {
+  background: var(--color-surface-subtle);
 }
 
 .pageBtn:disabled {

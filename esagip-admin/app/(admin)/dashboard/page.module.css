@@ -59,17 +59,33 @@
   padding: 10px;
 }
 
-.quickActionList a {
+.quickActionBtn {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
   min-width: 0;
   padding: 8px;
+  border: 0;
   border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, transform 80ms ease;
 }
 
-.quickActionList a:hover {
+.quickActionBtn:hover {
   background: var(--color-surface-subtle);
+}
+
+.quickActionBtn:active {
+  transform: scale(0.985);
+}
+
+.quickActionBtn > span:last-child {
+  min-width: 0;
 }
 
 .quickActionList strong,
@@ -115,11 +131,6 @@
 .operationIcon svg {
   width: 18px;
   height: 18px;
-}
-
-.buttonIcon {
-  width: 14px;
-  height: 14px;
 }
 
 .blue {
@@ -194,25 +205,6 @@
   gap: 8px;
 }
 
-.primaryLinkBtn {
-  display: inline-flex;
-  height: 36px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 14px;
-  border-radius: var(--radius-md);
-  background: var(--color-primary);
-  color: #ffffff;
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  white-space: nowrap;
-  transition: background-color 120ms ease;
-}
-
-.primaryLinkBtn:hover {
-  background: var(--color-primary-hover);
-}
-
 .feedback {
   display: flex;
   align-items: center;
@@ -267,6 +259,8 @@
   border-radius: var(--radius-sm);
   background: var(--color-primary-soft);
   color: var(--color-primary);
+  cursor: pointer;
+  font-family: inherit;
   font-size: var(--font-size-xs);
   font-weight: 700;
   text-decoration: none;

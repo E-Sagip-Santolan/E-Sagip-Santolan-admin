@@ -1,0 +1,541 @@
+.modalForm {
+  display: grid;
+  gap: 14px;
+}
+
+.twoCol {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.threeCol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.fieldGroup {
+  display: grid;
+  gap: 6px;
+}
+
+.fieldLabel {
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  resize: vertical;
+}
+
+.textareaInvalid {
+  border-color: #ef4444;
+}
+
+.fieldError {
+  color: #dc2626;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.errorBanner {
+  padding: 11px 14px;
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-md);
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.skillBox {
+  padding: 13px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+}
+
+.skillBoxHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.skillBoxHeader h4 {
+  margin: 0;
+  font-size: var(--font-size-xs);
+}
+
+.skillBoxHeader span {
+  color: var(--color-primary);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.skillCheckGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.skillCheckItem {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  cursor: pointer;
+  font-size: 0.72rem;
+}
+
+.skillCheckItemChecked {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.modalActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.modalFooterSplit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.footerLink {
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.footerLink:hover {
+  text-decoration: underline;
+}
+
+.loadingText,
+.emptyBox {
+  padding: 26px 16px;
+  text-align: center;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.emptyBox strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--color-text);
+}
+
+.emptyBox p {
+  margin: 0;
+  font-size: var(--font-size-xs);
+}
+
+/* Attendance Code Popup */
+.sectionHeading {
+  margin: 0 0 8px;
+  color: var(--color-text-muted);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sectionStack {
+  display: grid;
+  gap: 16px;
+}
+
+.codeList {
+  display: grid;
+  gap: 10px;
+}
+
+.codeCard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+}
+
+.codeCardOngoing {
+  border-color: #bfdbfe;
+  background: linear-gradient(135deg, #f8fbff 0%, #eff6ff 100%);
+}
+
+.codeCardInfo {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.codeCardBadges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.codeCardInfo strong {
+  display: block;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.codeCardInfo small {
+  display: block;
+  margin-top: 3px;
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+}
+
+.codeCardRight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.codeDisplay {
+  padding: 7px 13px;
+  border: 1px solid #bfdbfe;
+  border-radius: var(--radius-md);
+  background: #ffffff;
+  color: var(--color-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+}
+
+/* Review IDs Popup */
+.pendingList {
+  display: grid;
+  gap: 8px;
+}
+
+.pendingRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.avatar {
+  display: grid;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: #e4efff;
+  color: #2563eb;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
+
+.pendingInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.pendingNameRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pendingInfo strong {
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.pendingInfo small {
+  display: block;
+  margin-top: 3px;
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+}
+
+.backBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.backButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.backButton:hover {
+  background: var(--color-surface-subtle);
+}
+
+.reviewGrid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(300px, 1.15fr);
+  gap: 18px;
+}
+
+.idCard {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid #1e293b;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(160deg, #0f172a 0%, #1e293b 100%);
+  color: #f8fafc;
+}
+
+.idCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.idCardHeader small {
+  color: #93c5fd;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.idPreviewBox {
+  display: grid;
+  min-height: 190px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px dashed rgb(148 163 184 / 40%);
+  border-radius: var(--radius-md);
+  background: rgb(15 23 42 / 55%);
+  padding: 8px;
+  text-align: center;
+}
+
+.idPreviewLink {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  color: #bfdbfe;
+  text-decoration: none;
+}
+
+.idPreviewImg {
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  background: #020617;
+}
+
+.idPreviewCaption {
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.idPreviewPlaceholder {
+  color: #cbd5e1;
+  font-size: var(--font-size-xs);
+}
+
+.eligibilityBottom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgb(148 163 184 / 22%);
+}
+
+.eligibilityAvatar {
+  display: grid;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: rgb(59 130 246 / 24%);
+  color: #bfdbfe;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
+
+.eligibilityBottom small {
+  display: block;
+  color: #94a3b8;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.eligibilityBottom h3 {
+  margin: 2px 0;
+  color: #fff;
+  font-size: var(--font-size-sm);
+}
+
+.eligibilityBottom p {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 0.7rem;
+}
+
+.reviewDetails {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.detailEyebrow {
+  color: var(--color-primary);
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.reviewName {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.reviewEmail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: -4px 0 2px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.detailList {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+  font-size: var(--font-size-xs);
+}
+
+.detailList > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.detailList dt {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.detailList dd {
+  margin: 0;
+  color: var(--color-text);
+  text-align: right;
+}
+
+.reasonLabel {
+  color: var(--color-text-secondary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.privacyCallout {
+  padding: 10px 12px;
+  border: 1px solid #dbeafe;
+  border-radius: var(--radius-md);
+  background: #eff6ff;
+  font-size: 0.72rem;
+}
+
+.privacyCallout strong {
+  display: block;
+  color: #1e40af;
+}
+
+.privacyCallout p {
+  margin: 2px 0 0;
+  color: #1e3a8a;
+}
+
+.reviewActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.btnIcon {
+  width: 14px;
+  height: 14px;
+}
+
+@media (max-width: 760px) {
+  .twoCol,
+  .threeCol,
+  .skillCheckGrid,
+  .reviewGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .pendingRow {
+    flex-wrap: wrap;
+  }
+}

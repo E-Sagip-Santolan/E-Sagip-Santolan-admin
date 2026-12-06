@@ -387,13 +387,11 @@ export default function AttendancePage() {
         checkin_at: new Date(manualCheckin).toISOString(),
         checkout_at: new Date(manualCheckout).toISOString(),
       });
-      const msg =
+      setNotice(
         manualContext?.mode === "release"
           ? `Released early and confirmed attendance for ${manualContext.volunteerName}.`
-          : "Manual attendance recorded and confirmed.";
-      invalidateCache("attendance");
-      setNotice(msg);
-      showToast({ message: msg, variant: "success" });
+          : "Manual attendance recorded and confirmed.",
+      );
       setManualOpen(false);
       setManualContext(null);
       setLoading(true);
@@ -576,10 +574,10 @@ export default function AttendancePage() {
               <Button
                 size="small"
                 variant="success"
-                loading={reviewingId === row.id}
+                disabled={reviewingId === row.id}
                 onClick={() => handleReviewRow(row, "confirm")}
               >
-                {reviewingId === row.id ? "Saving…" : "Confirm"}
+                {reviewingId === row.id ? "…" : "Confirm"}
               </Button>
             )}
             <Button
@@ -783,18 +781,23 @@ export default function AttendancePage() {
           </div>
         </div>
 
-        <LoadingBar active={loading && hasLoadedOnce} label="Updating attendance records" />
-
-        {loading && !hasLoadedOnce ? (
-          <TableSkeleton rows={5} columns={7} />
-        ) : (
-          <Table
-            columns={columns}
-            rows={records}
-            loading={loading}
-            emptyMessage="No attendance records match the selected operation and status."
-          />
+        {loading && records.length > 0 && (
+          <div className={styles.loadingBar} role="status" aria-live="polite">
+            <span className={styles.spinner} aria-hidden="true" />
+            <span>Updating attendance records…</span>
+          </div>
         )}
+
+        <Table
+          columns={columns}
+          rows={records}
+          loading={loading}
+          emptyMessage={
+            loading
+              ? "Loading attendance records…"
+              : "No attendance records match the selected operation and status."
+          }
+        />
 
         <div className={styles.pagination}>
           <span className={styles.paginationText}>
@@ -983,8 +986,7 @@ export default function AttendancePage() {
             <Button
               type="submit"
               variant="success"
-              loading={manualSaving}
-              disabled={(!manualContext && manualSignupsLoading) || !manualUserId}
+              disabled={manualSaving || (!manualContext && manualSignupsLoading) || !manualUserId}
             >
               {manualSaving
                 ? "Saving…"

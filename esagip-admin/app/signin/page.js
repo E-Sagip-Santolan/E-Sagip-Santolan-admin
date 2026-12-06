@@ -42,7 +42,7 @@ export default function SignInPage() {
 
   useEffect(() => {
     if (!loading && user) {
-      router.replace("/dashboard");
+      router.replace(user.must_change_password ? "/change-password" : "/dashboard");
     }
   }, [loading, user, router]);
 
@@ -62,8 +62,8 @@ export default function SignInPage() {
 
     setSubmitting(true);
     try {
-      await login({ email: email.trim(), password });
-      router.replace("/dashboard");
+      const nextUser = await login({ email: email.trim(), password });
+      router.replace(nextUser?.must_change_password ? "/change-password" : "/dashboard");
     } catch (error) {
       if (error?.errors) {
         const mapped = {};

@@ -213,3 +213,38 @@ test("E-Sagip 1.3 UX & startup helpers support abort cancellation, tab caching, 
   assert.ok(cacheSource.includes("30 * 1000"), "Tab cache should default to 30 seconds TTL");
   assert.ok(cacheSource.includes("export function invalidateCache"), "Missing invalidateCache export");
 });
+
+test("E-Sagip 1.4 security hardening enforces CSP headers, Review ID flow, forced password change, and logout-all", () => {
+  const nextConfig = fs.readFileSync(path.join(__dirname, "..", "next.config.mjs"), "utf8");
+  for (const header of [
+    "Content-Security-Policy",
+    "X-Frame-Options",
+    "X-Content-Type-Options",
+    "Referrer-Policy",
+    "Strict-Transport-Security",
+  ]) {
+    assert.ok(nextConfig.includes(header), `Missing security header ${header} in next.config.mjs`);
+  }
+  assert.ok(nextConfig.includes("poweredByHeader: false"), "Expected poweredByHeader: false");
+
+  const dashboardSource = fs.readFileSync(
+    path.join(__dirname, "..", "app", "(admin)", "dashboard", "page.js"),
+    "utf8",
+  );
+  assert.ok(!dashboardSource.includes("approveVolunteer"), "Dashboard must not allow 1-click approve without ID review");
+  assert.ok(dashboardSource.includes("Review ID"), "Dashboard approval queue must link to Review ID");
+
+  const authGuardSource = fs.readFileSync(path.join(__dirname, "..", "components", "AuthGuard.js"), "utf8");
+  assert.ok(authGuardSource.includes("must_change_password"), "AuthGuard must enforce must_change_password");
+  assert.ok(authGuardSource.includes("/change-password"), "AuthGuard must redirect to /change-password");
+
+  const apiSource = fs.readFileSync(path.join(__dirname, "..", "lib", "api.js"), "utf8");
+  assert.ok(apiSource.includes("export async function logoutAllDevices"), "Missing logoutAllDevices export");
+  assert.ok(apiSource.includes("export async function changePassword"), "Missing changePassword export");
+
+  const rbacSource = fs.readFileSync(
+    path.join(__dirname, "..", "app", "(admin)", "rbac", "page.js"),
+    "utf8",
+  );
+  assert.ok(rbacSource.includes("current_password"), "RBAC must support Superadmin password confirmation");
+});

@@ -68,6 +68,7 @@ export const RBAC_PRESETS = [
 
 export const ROUTE_PERMISSIONS = {
   "/dashboard": null,
+  "/change-password": null,
   "/no-access": null,
   "/volunteers": "volunteer_approvals",
   "/operations": "operation_management",
@@ -88,7 +89,9 @@ export function hasPermission(user, permission) {
 
 export function canAccessRoute(user, pathname) {
   if (!user) return false;
-  if (pathname === "/no-access" || pathname === "/dashboard") return true;
+  if (pathname === "/no-access" || pathname === "/dashboard" || pathname === "/change-password") {
+    return true;
+  }
   const required = ROUTE_PERMISSIONS[pathname];
   if (required === undefined || required === null) return true;
   return hasPermission(user, required);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import Badge from "@/components/Badge";
 import Button from "@/components/Button";
@@ -113,6 +113,42 @@ export default function VolunteersPage() {
   const [idDocState, setIdDocState] = useState({ volunteerId: null, url: null, loading: false, error: "" });
 
   const [reloadTick, setReloadTick] = useState(0);
+  const handledReviewQueryRef = useRef(false);
+
+  // Support deep links from Dashboard: /volunteers?tab=pending or /volunteers?review=<id>
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const requestedTab = params.get("tab");
+    const requestedReview = params.get("review");
+    if (requestedTab && ["pending", "approved", "rejected", "archived", "deleted"].includes(requestedTab)) {
+      Promise.resolve().then(() => setTab(requestedTab));
+    } else if (requestedReview) {
+      Promise.resolve().then(() => setTab("pending"));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (handledReviewQueryRef.current || typeof window === "undefined" || volunteers.length === 0) {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const requestedReview = params.get("review");
+    if (!requestedReview) return;
+    const match = volunteers.find((v) => String(v.id) === String(requestedReview));
+    if (match) {
+      handledReviewQueryRef.current = true;
+      Promise.resolve().then(() => {
+        setDetailTarget(null);
+        setReviewTarget(match);
+        setRejectionReason("");
+        setActionError("");
+      });
+      params.delete("review");
+      const nextQs = params.toString();
+      window.history.replaceState(null, "", nextQs ? `${window.location.pathname}?${nextQs}` : window.location.pathname);
+    }
+  }, [volunteers]);
 
   const isArchivedTab = tab === "archived";
   const isDeletedTab = tab === "deleted";
@@ -382,7 +418,14 @@ export default function VolunteersPage() {
         <div className={styles.volunteerCell}>
           <span className={styles.avatar}>{getInitials(row.name)}</span>
           <div className={styles.volunteerMeta}>
-            <strong>{row.name}</strong>
+            <div className={styles.nameRow}>
+              <strong>{row.name}</strong>
+              {row.email_verified_at && (
+                <span className={styles.verifiedTag} title={`Email verified on ${formatDateTime(row.email_verified_at)}`}>
+                  ✓ Verified email
+                </span>
+              )}
+            </div>
             <small>{row.email}</small>
           </div>
         </div>
@@ -773,7 +816,12 @@ export default function VolunteersPage() {
             <div className={styles.reviewDetails}>
               <span className={styles.detailEyebrow}>SUBMISSION DETAILS</span>
               <h3 className={styles.reviewName}>{reviewTarget.name}</h3>
-              <p className={styles.reviewEmail}>{reviewTarget.email}</p>
+              <p className={styles.reviewEmail}>
+                {reviewTarget.email}{" "}
+                {reviewTarget.email_verified_at && (
+                  <Badge variant="success">Verified email</Badge>
+                )}
+              </p>
 
               <dl className={styles.detailList}>
                 <div><dt>Contact</dt><dd>{reviewTarget.contact_number || "—"}</dd></div>
@@ -822,11 +870,15 @@ export default function VolunteersPage() {
                 <Button
                   variant="success"
                   loading={actionLoading === "approve"}
-                  disabled={Boolean(actionLoading)}
+                  disabled={Boolean(actionLoading) || (reviewTarget.has_valid_id && idDocState.loading)}
                   leadingIcon={<Icon name="check" className={styles.btnIcon} />}
                   onClick={handleApprove}
                 >
-                  {actionLoading === "approve" ? "Approving…" : "Approve volunteer"}
+                  {actionLoading === "approve"
+                    ? "Approving…"
+                    : reviewTarget.has_valid_id && idDocState.loading
+                      ? "Loading ID…"
+                      : "Approve volunteer"}
                 </Button>
               </div>
             </div>
@@ -916,6 +968,7 @@ export default function VolunteersPage() {
                   <div className={styles.drawerBadges}>
                     <Badge variant={statusVariant(detailTarget.status)}>{statusLabel(detailTarget.status)}</Badge>
                     <Badge variant="neutral">{formatAvailability(detailTarget.availability)}</Badge>
+                    {detailTarget.email_verified_at && <Badge variant="success">Verified email</Badge>}
                     {detailTarget.archived_at && <Badge variant="warning">Archived</Badge>}
                     {detailTarget.deleted_at && <Badge variant="danger">Deactivated</Badge>}
                     {detailTarget.is_resident && <Badge variant="primary">Santolan Resident</Badge>}

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import Button from "@/components/Button";
 import Input from "@/components/Input";
-import { isMockMode } from "@/lib/api";
+import { getHealth, isMockMode } from "@/lib/api";
 import { consumeAuthNotice } from "@/lib/auth";
 import styles from "./page.module.css";
 
@@ -30,6 +30,14 @@ export default function SignInPage() {
     if (resolvedNotice) {
       Promise.resolve().then(() => setNotice(resolvedNotice));
     }
+  }, []);
+
+  // Quietly wake the API server in the background while the admin types their credentials
+  useEffect(() => {
+    if (isMockMode()) return undefined;
+    const controller = new AbortController();
+    getHealth({ signal: controller.signal }).catch(() => {});
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
@@ -154,7 +162,7 @@ export default function SignInPage() {
               onChange={(event) => setPassword(event.target.value)}
               error={fieldErrors.password}
             />
-            <Button type="submit" size="large" disabled={submitting} className={styles.submitBtn}>
+            <Button type="submit" size="large" loading={submitting} className={styles.submitBtn}>
               {submitting ? "Signing in…" : "Sign in to E-Sagip"}
             </Button>
           </form>

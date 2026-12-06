@@ -6,15 +6,34 @@ export default function Button({
   size = "medium",
   className = "",
   leadingIcon,
+  loading = false,
+  disabled = false,
   ...props
 }) {
-  const classes = [styles.button, styles[variant], styles[size], className]
+  const isDisabled = Boolean(disabled || loading);
+  const classes = [
+    styles.button,
+    styles[variant],
+    styles[size],
+    loading ? styles.loading : "",
+    className,
+  ]
     .filter(Boolean)
     .join(" ");
 
   return (
-    <button className={classes} type="button" {...props}>
-      {leadingIcon && <span className={styles.leadingIcon}>{leadingIcon}</span>}
+    <button
+      className={classes}
+      type="button"
+      disabled={isDisabled}
+      aria-busy={loading ? "true" : undefined}
+      {...props}
+    >
+      {loading ? (
+        <span className={styles.spinner} aria-hidden="true" />
+      ) : (
+        leadingIcon && <span className={styles.leadingIcon}>{leadingIcon}</span>
+      )}
       {children}
     </button>
   );

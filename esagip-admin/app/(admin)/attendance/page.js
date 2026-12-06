@@ -7,19 +7,24 @@ import Button from "@/components/Button";
 import Card from "@/components/Card";
 import Icon from "@/components/Icon";
 import Input from "@/components/Input";
+import LoadingBar from "@/components/LoadingBar";
 import Modal from "@/components/Modal";
 import Select from "@/components/Select";
+import { TableSkeleton } from "@/components/Skeleton";
 import Table from "@/components/Table";
+import { useToast } from "@/components/ToastProvider";
 import {
   addManualAttendance,
   confirmAttendance,
   getAttendance,
   getOperations,
   getSignups,
+  isAbortError,
   regenerateCheckinCode,
   rejectAttendance,
 } from "@/lib/api";
 import { can } from "@/lib/auth";
+import { getCached, invalidateCache, makeCacheKey, setCached } from "@/lib/cache";
 import { formatDateTime, getInitials } from "@/lib/rbac";
 import styles from "./page.module.css";
 
@@ -65,6 +70,7 @@ function toDatetimeLocal(iso) {
 
 export default function AttendancePage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const canManageOps = can("operation_management", user);
 
   const [records, setRecords] = useState([]);
@@ -72,6 +78,7 @@ export default function AttendancePage() {
   const [meta, setMeta] = useState({ page: 1, per_page: 10, total: 0, last_page: 1 });
   const [operations, setOperations] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
@@ -129,31 +136,52 @@ export default function AttendancePage() {
     };
   }, [reloadTick]);
 
-  // Load attendance records
+  // Load attendance records (with AbortController cancellation + 30s tab cache)
   useEffect(() => {
     let active = true;
-    getAttendance({
+    const controller = new AbortController();
+    const queryParams = {
       operation_id: operationFilter,
       status: statusFilter,
       page,
-    })
+    };
+    const cacheKey = makeCacheKey("attendance", queryParams);
+    const cached = getCached(cacheKey);
+    if (cached) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setRecords(Array.isArray(cached.data) ? cached.data : []);
+        if (cached.counts) setCounts(cached.counts);
+        if (cached.meta) setMeta(cached.meta);
+        setHasLoadedOnce(true);
+      });
+    }
+
+    getAttendance(queryParams, { signal: controller.signal })
       .then((res) => {
         if (!active) return;
+        setCached(cacheKey, res);
         setRecords(Array.isArray(res?.data) ? res.data : []);
         if (res?.counts) setCounts(res.counts);
         if (res?.meta) setMeta(res.meta);
+        setHasLoadedOnce(true);
         setError("");
       })
       .catch((err) => {
+        if (isAbortError(err)) return;
         if (active) {
+          setHasLoadedOnce(true);
           setError(err instanceof Error ? err.message : "Failed to load attendance records.");
         }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active && !controller.signal.aborted) {
+          setLoading(false);
+        }
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [operationFilter, statusFilter, page, reloadTick]);
 
@@ -217,6 +245,11 @@ export default function AttendancePage() {
     try {
       await navigator.clipboard.writeText(String(selectedCodeOp.checkin_code));
       setCopiedCode(true);
+      showToast({
+        message: `Copied check-in code ${formatCode(selectedCodeOp.checkin_code)}.`,
+        variant: "info",
+        duration: 2600,
+      });
       setTimeout(() => setCopiedCode(false), 1800);
     } catch {
       // Ignore clipboard unavailability
@@ -235,7 +268,21 @@ export default function AttendancePage() {
           String(op.id) === String(selectedCodeOp.id) ? { ...op, checkin_code: nextCode } : op,
         ),
       );
-      setNotice(`Generated new check-in code for "${selectedCodeOp.title}".`);
+      const msg = `Generated new check-in code for "${selectedCodeOp.title}".`;
+      invalidateCache("operations");
+      setNotice(msg);
+      showToast({
+        title: "New check-in code ready",
+        message: nextCode ? `Code: ${formatCode(nextCode)}` : msg,
+        variant: "success",
+        action: nextCode
+          ? {
+              label: "Copy",
+              copiedLabel: "Copied!",
+              onClick: () => navigator.clipboard.writeText(String(nextCode)),
+            }
+          : null,
+      });
       setRegenOpen(false);
     } catch (err) {
       setRegenError(err instanceof Error ? err.message : "Unable to regenerate check-in code.");
@@ -248,13 +295,17 @@ export default function AttendancePage() {
     setReviewingId(record.id);
     setError("");
     try {
+      let msg = "";
       if (action === "confirm") {
         await confirmAttendance(record.id);
-        setNotice(`Confirmed attendance for ${record.volunteer_name}.`);
+        msg = `Confirmed attendance for ${record.volunteer_name}.`;
       } else {
         await rejectAttendance(record.id);
-        setNotice(`Rejected attendance for ${record.volunteer_name}.`);
+        msg = `Rejected attendance for ${record.volunteer_name}.`;
       }
+      invalidateCache("attendance");
+      setNotice(msg);
+      showToast({ message: msg, variant: action === "confirm" ? "success" : "info" });
       setLoading(true);
       setReloadTick((t) => t + 1);
     } catch (err) {
@@ -336,11 +387,13 @@ export default function AttendancePage() {
         checkin_at: new Date(manualCheckin).toISOString(),
         checkout_at: new Date(manualCheckout).toISOString(),
       });
-      setNotice(
+      const msg =
         manualContext?.mode === "release"
           ? `Released early and confirmed attendance for ${manualContext.volunteerName}.`
-          : "Manual attendance recorded and confirmed.",
-      );
+          : "Manual attendance recorded and confirmed.";
+      invalidateCache("attendance");
+      setNotice(msg);
+      showToast({ message: msg, variant: "success" });
       setManualOpen(false);
       setManualContext(null);
       setLoading(true);
@@ -523,10 +576,10 @@ export default function AttendancePage() {
               <Button
                 size="small"
                 variant="success"
-                disabled={reviewingId === row.id}
+                loading={reviewingId === row.id}
                 onClick={() => handleReviewRow(row, "confirm")}
               >
-                {reviewingId === row.id ? "…" : "Confirm"}
+                {reviewingId === row.id ? "Saving…" : "Confirm"}
               </Button>
             )}
             <Button
@@ -542,6 +595,15 @@ export default function AttendancePage() {
       },
     },
   ];
+
+  const hasActiveFilters = Boolean(statusFilter || operationFilter);
+
+  function handleClearFilters() {
+    setLoading(true);
+    setStatusFilter("");
+    setOperationFilter("");
+    setPage(1);
+  }
 
   const startItem = meta.total === 0 ? 0 : (meta.page - 1) * meta.per_page + 1;
   const endItem = Math.min(meta.total, meta.page * meta.per_page);
@@ -713,26 +775,26 @@ export default function AttendancePage() {
                 setPage(1);
               }}
             />
+            {hasActiveFilters && (
+              <Button size="small" variant="ghost" onClick={handleClearFilters}>
+                Clear filters
+              </Button>
+            )}
           </div>
         </div>
 
-        {loading && records.length > 0 && (
-          <div className={styles.loadingBar} role="status" aria-live="polite">
-            <span className={styles.spinner} aria-hidden="true" />
-            <span>Updating attendance records…</span>
-          </div>
-        )}
+        <LoadingBar active={loading && hasLoadedOnce} label="Updating attendance records" />
 
-        <Table
-          columns={columns}
-          rows={records}
-          loading={loading}
-          emptyMessage={
-            loading
-              ? "Loading attendance records…"
-              : "No attendance records match the selected operation and status."
-          }
-        />
+        {loading && !hasLoadedOnce ? (
+          <TableSkeleton rows={5} columns={7} />
+        ) : (
+          <Table
+            columns={columns}
+            rows={records}
+            loading={loading}
+            emptyMessage="No attendance records match the selected operation and status."
+          />
+        )}
 
         <div className={styles.pagination}>
           <span className={styles.paginationText}>
@@ -802,7 +864,7 @@ export default function AttendancePage() {
             <Button variant="secondary" disabled={regenSaving} onClick={() => setRegenOpen(false)}>
               Cancel
             </Button>
-            <Button disabled={regenSaving} onClick={handleRegenerateCode}>
+            <Button loading={regenSaving} onClick={handleRegenerateCode}>
               {regenSaving ? "Generating…" : "Regenerate code"}
             </Button>
           </div>
@@ -921,7 +983,8 @@ export default function AttendancePage() {
             <Button
               type="submit"
               variant="success"
-              disabled={manualSaving || (!manualContext && manualSignupsLoading) || !manualUserId}
+              loading={manualSaving}
+              disabled={(!manualContext && manualSignupsLoading) || !manualUserId}
             >
               {manualSaving
                 ? "Saving…"

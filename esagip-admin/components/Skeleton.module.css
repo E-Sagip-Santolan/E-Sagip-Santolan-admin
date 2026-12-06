@@ -1,0 +1,188 @@
+.bone {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background-size: 200% 100%;
+  animation: skeletonPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes skeletonPulse {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.tableWrap {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--color-surface);
+}
+
+.tableHeader {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(70px, 1fr);
+  gap: 14px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+}
+
+.headerBone {
+  height: 11px;
+  width: 65%;
+}
+
+.tableBody {
+  display: grid;
+}
+
+.tableRow {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(70px, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tableRow:last-child {
+  border-bottom: 0;
+}
+
+.primaryBone {
+  height: 16px;
+  width: 85%;
+}
+
+.cellBone {
+  height: 14px;
+  width: 72%;
+}
+
+.actionBone {
+  height: 26px;
+  width: 82px;
+  border-radius: var(--radius-sm);
+  justify-self: end;
+}
+
+/* Operation Card Skeleton */
+.cardList {
+  display: grid;
+  gap: 14px;
+}
+
+.opCard {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.opTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.opLeft {
+  flex: 1 1 320px;
+  display: grid;
+  gap: 8px;
+}
+
+.badgeRow {
+  display: flex;
+  gap: 8px;
+}
+
+.pillBone {
+  height: 20px;
+  width: 78px;
+  border-radius: 999px;
+}
+
+.pillBoneShort {
+  height: 20px;
+  width: 52px;
+  border-radius: 999px;
+}
+
+.titleBone {
+  height: 18px;
+  width: 55%;
+}
+
+.descBone {
+  height: 13px;
+  width: 82%;
+}
+
+.slotBox {
+  flex: 0 0 220px;
+  display: grid;
+  gap: 8px;
+  padding: 12px 13px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+}
+
+.slotTextBone {
+  height: 13px;
+  width: 70%;
+}
+
+.progressBone {
+  height: 7px;
+  width: 100%;
+  border-radius: 999px;
+}
+
+.metaRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.metaBone {
+  height: 13px;
+  width: 150px;
+}
+
+.metaBoneWide {
+  height: 13px;
+  width: 210px;
+}
+
+.bottomRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.btnBone {
+  height: 30px;
+  width: 88px;
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 960px) {
+  .slotBox {
+    flex: 1 1 100%;
+  }
+}

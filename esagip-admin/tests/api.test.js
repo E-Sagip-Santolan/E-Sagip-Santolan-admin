@@ -196,3 +196,20 @@ test("E-Sagip 1.2 attendance fixture and API helpers support offline sync and ar
     assert.ok(apiSource.includes(`export async function ${fn}`), `Missing ${fn} export in lib/api.js`);
   }
 });
+
+test("E-Sagip 1.3 UX & startup helpers support abort cancellation, tab caching, and non-401 auth resilience", () => {
+  const apiSource = fs.readFileSync(path.join(__dirname, "..", "lib", "api.js"), "utf8");
+  assert.ok(apiSource.includes("export function isAbortError"), "Missing isAbortError helper in lib/api.js");
+  assert.ok(apiSource.includes("signal"), "Expected AbortSignal forwarding in lib/api.js");
+
+  const authSource = fs.readFileSync(path.join(__dirname, "..", "components", "AuthProvider.js"), "utf8");
+  assert.ok(authSource.includes("err?.status === 401"), "AuthProvider should only clear session on 401");
+  assert.ok(authSource.includes("setUser(session.user)"), "AuthProvider should hydrate cached session immediately");
+
+  const signinSource = fs.readFileSync(path.join(__dirname, "..", "app", "signin", "page.js"), "utf8");
+  assert.ok(signinSource.includes("getHealth("), "Sign-in page should quietly warm /api/health");
+
+  const cacheSource = fs.readFileSync(path.join(__dirname, "..", "lib", "cache.js"), "utf8");
+  assert.ok(cacheSource.includes("30 * 1000"), "Tab cache should default to 30 seconds TTL");
+  assert.ok(cacheSource.includes("export function invalidateCache"), "Missing invalidateCache export");
+});

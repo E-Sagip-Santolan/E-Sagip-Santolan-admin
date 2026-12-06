@@ -8,7 +8,7 @@ import {
   getVolunteersSummary,
   logout as apiLogout,
 } from "@/lib/api";
-import { can, clearSession, getSession, setUnauthorizedHandler } from "@/lib/auth";
+import { can, clearSession, getSession, setUnauthorizedHandler, updateSessionUser } from "@/lib/auth";
 
 const AuthContext = createContext(null);
 
@@ -58,6 +58,9 @@ export function AuthProvider({ children }) {
     try {
       const response = await getMe();
       const nextUser = response?.data || null;
+      if (nextUser) {
+        updateSessionUser(nextUser);
+      }
       setUser(nextUser);
       if (can("volunteer_approvals", nextUser)) {
         refreshPendingCount(nextUser);
@@ -65,11 +68,15 @@ export function AuthProvider({ children }) {
         setPendingVolunteerCount(null);
       }
       return nextUser;
-    } catch {
-      clearSession();
-      setUser(null);
-      setPendingVolunteerCount(null);
-      return null;
+    } catch (err) {
+      if (err?.status === 401) {
+        clearSession();
+        setUser(null);
+        setPendingVolunteerCount(null);
+        return null;
+      }
+      // Keep stored session alive during brief server timeouts or cold-start hiccups
+      return session.user || null;
     } finally {
       setLoading(false);
     }
@@ -92,24 +99,60 @@ export function AuthProvider({ children }) {
       };
     }
 
+    // Hydrate workspace immediately from cached session so page data loads in parallel
+    if (session.user) {
+      Promise.resolve().then(() => {
+        if (active) {
+          setUser(session.user);
+          setLoading(false);
+        }
+      });
+
+      if (can("volunteer_approvals", session.user)) {
+        getVolunteersSummary()
+          .then((sumRes) => {
+            if (active && typeof sumRes?.data?.pending === "number") {
+              setPendingVolunteerCount(sumRes.data.pending);
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
+    // Validate & refresh profile in parallel with page requests
     getMe()
       .then((response) => {
         if (!active) return;
         const nextUser = response?.data || null;
+        if (nextUser) {
+          updateSessionUser(nextUser);
+        }
         setUser(nextUser);
         if (can("volunteer_approvals", nextUser)) {
-          getVolunteersSummary()
-            .then((sumRes) => {
-              if (active && typeof sumRes?.data?.pending === "number") {
-                setPendingVolunteerCount(sumRes.data.pending);
-              }
-            })
-            .catch(() => {});
+          // Only fetch pending count here if we didn't already kick it off in parallel above
+          if (!session.user || !can("volunteer_approvals", session.user)) {
+            getVolunteersSummary()
+              .then((sumRes) => {
+                if (active && typeof sumRes?.data?.pending === "number") {
+                  setPendingVolunteerCount(sumRes.data.pending);
+                }
+              })
+              .catch(() => {});
+          }
+        } else {
+          setPendingVolunteerCount(null);
         }
       })
-      .catch(() => {
-        clearSession();
-        if (active) {
+      .catch((err) => {
+        // Only sign out when the server explicitly says the session expired (401)
+        if (err?.status === 401) {
+          clearSession();
+          if (active) {
+            setUser(null);
+            setPendingVolunteerCount(null);
+          }
+        } else if (!session.user && active) {
+          // No cached user to fall back on
           setUser(null);
           setPendingVolunteerCount(null);
         }

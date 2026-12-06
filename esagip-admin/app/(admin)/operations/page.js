@@ -7,9 +7,12 @@ import Button from "@/components/Button";
 import Card from "@/components/Card";
 import Icon from "@/components/Icon";
 import Input from "@/components/Input";
+import LoadingBar from "@/components/LoadingBar";
 import Modal from "@/components/Modal";
 import Select from "@/components/Select";
+import { OperationCardSkeleton } from "@/components/Skeleton";
 import Table from "@/components/Table";
+import { useToast } from "@/components/ToastProvider";
 import {
   archiveOperation,
   cancelOperation,
@@ -20,11 +23,13 @@ import {
   getOperations,
   getSignups,
   getSkills,
+  isAbortError,
   removeSignup,
   unarchiveOperation,
   updateOperation,
 } from "@/lib/api";
 import { can } from "@/lib/auth";
+import { getCached, invalidateCache, makeCacheKey, setCached } from "@/lib/cache";
 import { formatAvailability, formatDateTime, getInitials } from "@/lib/rbac";
 import styles from "./page.module.css";
 
@@ -32,9 +37,9 @@ const DEFAULT_SAFETY_REMINDER =
   "Wear appropriate protective gear, bring drinking water, and follow Barangay Santolan BDRRMC coordinator instructions at all times.";
 
 const STATUS_TABS = [
-  { value: "", label: "All" },
-  { value: "scheduled", label: "Scheduled" },
+  { value: "", label: "All (Priority)" },
   { value: "ongoing", label: "Ongoing" },
+  { value: "scheduled", label: "Scheduled" },
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
   { value: "archived", label: "Archived" },
@@ -96,11 +101,13 @@ function formatScheduleRange(startsAt, endsAt) {
 
 export default function OperationsPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const canCheckAttendance = can("attendance_confirmation", user);
   const [operations, setOperations] = useState([]);
   const [meta, setMeta] = useState({ page: 1, per_page: 10, total: 0, last_page: 1 });
   const [skills, setSkills] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [createdCodeBanner, setCreatedCodeBanner] = useState(null); // { title, code }
@@ -173,31 +180,51 @@ export default function OperationsPage() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const isArchivedTab = statusFilter === "archived";
-    getOperations({
+    const queryParams = {
       status: isArchivedTab ? "" : statusFilter,
       archived: isArchivedTab ? "true" : undefined,
       skill: skillFilter,
       search: debouncedSearch,
       page,
       per_page: 10,
-    })
+    };
+    const cacheKey = makeCacheKey("operations", queryParams);
+    const cached = getCached(cacheKey);
+    if (cached) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setOperations(Array.isArray(cached.data) ? cached.data : []);
+        if (cached.meta) setMeta(cached.meta);
+        setHasLoadedOnce(true);
+      });
+    }
+
+    getOperations(queryParams, { signal: controller.signal })
       .then((res) => {
         if (!active) return;
+        setCached(cacheKey, res);
         setOperations(Array.isArray(res?.data) ? res.data : []);
         if (res?.meta) setMeta(res.meta);
+        setHasLoadedOnce(true);
         setError("");
       })
       .catch((err) => {
+        if (isAbortError(err)) return;
         if (active) {
+          setHasLoadedOnce(true);
           setError(err instanceof Error ? err.message : "Failed to load operations.");
         }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active && !controller.signal.aborted) {
+          setLoading(false);
+        }
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [statusFilter, skillFilter, debouncedSearch, page, reloadTick]);
 
@@ -206,12 +233,28 @@ export default function OperationsPage() {
     try {
       await navigator.clipboard.writeText(String(code));
       setCopiedCodeKey(key);
+      showToast({
+        message: `Copied check-in code ${formatCheckinCode(code)}.`,
+        variant: "info",
+        duration: 2600,
+      });
       setTimeout(() => {
         setCopiedCodeKey((current) => (current === key ? "" : current));
       }, 2000);
     } catch {
       setNotice(`Check-in code: ${code}`);
     }
+  }
+
+  const hasActiveFilters = Boolean(statusFilter || skillFilter || search.trim());
+
+  function handleClearFilters() {
+    setLoading(true);
+    setStatusFilter("");
+    setSkillFilter("");
+    setSearch("");
+    setDebouncedSearch("");
+    setPage(1);
   }
 
   function openCreateModal() {
@@ -327,20 +370,37 @@ export default function OperationsPage() {
     try {
       if (editingOp) {
         await updateOperation(editingOp.id, payload);
-        setNotice(`Updated "${payload.title}".`);
+        const msg = `Updated "${payload.title}".`;
+        setNotice(msg);
+        showToast({ message: msg, variant: "success" });
       } else {
         const created = await createOperation(payload);
         const createdCode = created?.data?.checkin_code;
         if (createdCode) {
+          const codeStr = String(createdCode);
           setCreatedCodeBanner({
             title: created?.data?.title || payload.title,
-            code: String(createdCode),
+            code: codeStr,
           });
           setNotice("");
+          showToast({
+            title: "Operation created",
+            message: `Check-in code: ${formatCheckinCode(codeStr)}`,
+            variant: "success",
+            duration: 7500,
+            action: {
+              label: "Copy",
+              copiedLabel: "Copied!",
+              onClick: () => navigator.clipboard.writeText(codeStr),
+            },
+          });
         } else {
-          setNotice(`Created "${payload.title}".`);
+          const msg = `Created "${payload.title}".`;
+          setNotice(msg);
+          showToast({ message: msg, variant: "success" });
         }
       }
+      invalidateCache("operations");
       setFormOpen(false);
       setLoading(true);
       setReloadTick((t) => t + 1);
@@ -363,19 +423,23 @@ export default function OperationsPage() {
     setConfirmSaving(true);
     setConfirmError("");
     try {
+      let msg = "";
       if (confirmAction.type === "complete") {
         await completeOperation(confirmAction.operation.id);
-        setNotice(`Marked "${confirmAction.operation.title}" as completed.`);
+        msg = `Marked "${confirmAction.operation.title}" as completed.`;
       } else if (confirmAction.type === "cancel") {
         await cancelOperation(confirmAction.operation.id);
-        setNotice(`Cancelled "${confirmAction.operation.title}".`);
+        msg = `Cancelled "${confirmAction.operation.title}".`;
       } else if (confirmAction.type === "archive") {
         await archiveOperation(confirmAction.operation.id);
-        setNotice(`Archived "${confirmAction.operation.title}". You can restore it anytime from the Archived tab.`);
+        msg = `Archived "${confirmAction.operation.title}".`;
       } else if (confirmAction.type === "unarchive") {
         await unarchiveOperation(confirmAction.operation.id);
-        setNotice(`Restored "${confirmAction.operation.title}" back to operations.`);
+        msg = `Restored "${confirmAction.operation.title}" back to operations.`;
       }
+      invalidateCache("operations");
+      setNotice(msg);
+      showToast({ message: msg, variant: "success" });
       setConfirmAction(null);
       setLoading(true);
       setReloadTick((t) => t + 1);
@@ -410,7 +474,9 @@ export default function OperationsPage() {
     setSignupsError("");
     try {
       await removeSignup(signupOp.id, userId);
+      invalidateCache("operations");
       setSignups((prev) => prev.filter((item) => item.user_id !== userId));
+      showToast({ message: "Volunteer removed from operation.", variant: "info" });
       setSignupOp((prev) =>
         prev
           ? {
@@ -512,7 +578,7 @@ export default function OperationsPage() {
         <Button
           size="small"
           variant="secondary"
-          disabled={removingUserId === row.user_id}
+          loading={removingUserId === row.user_id}
           onClick={() => handleRemoveVolunteer(row.user_id)}
         >
           {removingUserId === row.user_id ? "Removing…" : "Remove"}
@@ -668,20 +734,18 @@ export default function OperationsPage() {
                 setPage(1);
               }}
             />
+            {hasActiveFilters && (
+              <Button size="small" variant="ghost" onClick={handleClearFilters}>
+                Clear filters
+              </Button>
+            )}
           </div>
         </div>
 
-        {loading && operations.length > 0 && (
-          <div className={styles.loadingBar} role="status" aria-live="polite">
-            <span className={styles.spinner} aria-hidden="true" />
-            <span>Updating operations…</span>
-          </div>
-        )}
+        <LoadingBar active={loading && hasLoadedOnce} label="Updating operations" />
 
-        {loading && operations.length === 0 ? (
-          <div className={styles.emptyState}>
-            <span className={styles.spinnerInline} aria-hidden="true" /> Loading operations…
-          </div>
+        {loading && !hasLoadedOnce ? (
+          <OperationCardSkeleton count={3} />
         ) : operations.length === 0 ? (
           <div className={styles.emptyState}>
             <strong>
@@ -1065,7 +1129,7 @@ export default function OperationsPage() {
             <Button variant="secondary" disabled={formSaving} onClick={() => setFormOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={formSaving}>
+            <Button type="submit" loading={formSaving}>
               {formSaving
                 ? "Saving…"
                 : editingOp
@@ -1159,7 +1223,7 @@ export default function OperationsPage() {
                       ? "danger"
                       : "primary"
                 }
-                disabled={confirmSaving}
+                loading={confirmSaving}
                 onClick={handleConfirmStatusAction}
               >
                 {confirmSaving

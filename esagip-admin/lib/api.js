@@ -152,7 +152,11 @@ function getMockCurrentUser() {
   return mockAdmins[0] || null;
 }
 
-async function apiRequest(path, { method = "GET", body, auth = true } = {}) {
+export function isAbortError(error) {
+  return Boolean(error && (error.name === "AbortError" || error.code === "ABORT_ERR"));
+}
+
+async function apiRequest(path, { method = "GET", body, auth = true, signal } = {}) {
   const apiUrl = getApiBaseUrl();
   const headers = { Accept: "application/json" };
   if (body !== undefined) {
@@ -170,8 +174,12 @@ async function apiRequest(path, { method = "GET", body, auth = true } = {}) {
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
       cache: "no-store",
+      signal,
     });
   } catch (error) {
+    if (isAbortError(error)) {
+      throw error;
+    }
     throw new ApiError(
       error instanceof Error ? `Unable to reach the API: ${error.message}` : "Unable to reach the API.",
       { status: 0 },
@@ -210,11 +218,11 @@ function buildQuery(params = {}) {
   return qs ? `?${qs}` : "";
 }
 
-export async function getHealth() {
+export async function getHealth({ signal } = {}) {
   if (isMockMode()) {
     return mockHealth;
   }
-  return apiRequest("/api/health", { auth: false });
+  return apiRequest("/api/health", { auth: false, signal });
 }
 
 export async function getSkills() {
@@ -328,7 +336,7 @@ export async function updateMe(updates) {
   return payload;
 }
 
-export async function getVolunteers(params = {}) {
+export async function getVolunteers(params = {}, { signal } = {}) {
   if (isMockMode()) {
     const {
       status,
@@ -396,7 +404,7 @@ export async function getVolunteers(params = {}) {
     };
   }
 
-  return apiRequest(`/api/volunteers${buildQuery(params)}`);
+  return apiRequest(`/api/volunteers${buildQuery(params)}`, { signal });
 }
 
 export async function getVolunteersSummary() {
@@ -663,7 +671,7 @@ function hydrateMockOperation(op) {
   };
 }
 
-export async function getOperations(params = {}) {
+export async function getOperations(params = {}, { signal } = {}) {
   if (isMockMode()) {
     const { status, skill, search, archived, page = 1, per_page: perPage = 10 } = params;
     const showArchived = archived === true || archived === "true" || archived === 1 || archived === "1";
@@ -714,7 +722,7 @@ export async function getOperations(params = {}) {
     };
   }
 
-  return apiRequest(`/api/operations${buildQuery(params)}`);
+  return apiRequest(`/api/operations${buildQuery(params)}`, { signal });
 }
 
 export async function getOperation(id) {
@@ -974,7 +982,7 @@ function computeMockHours(record) {
   return Math.round((diffMs / 3600000) * 100) / 100;
 }
 
-export async function getAttendance(params = {}) {
+export async function getAttendance(params = {}, { signal } = {}) {
   if (isMockMode()) {
     const { operation_id: operationId, status, page = 1 } = params;
     let scoped = mockAttendance.map((row) => ({ ...row, hours: computeMockHours(row) }));
@@ -1008,7 +1016,7 @@ export async function getAttendance(params = {}) {
     };
   }
 
-  return apiRequest(`/api/admin/attendance${buildQuery(params)}`);
+  return apiRequest(`/api/admin/attendance${buildQuery(params)}`, { signal });
 }
 
 export async function confirmAttendance(id) {
@@ -1510,7 +1518,7 @@ function filterMockActivityLogs(params = {}) {
   return rows;
 }
 
-export async function getActivityLogs(params = {}) {
+export async function getActivityLogs(params = {}, { signal } = {}) {
   if (isMockMode()) {
     if (params.date_from && params.date_to && params.date_to < params.date_from) {
       throw new ApiError("The end date must be on or after the start date.", {
@@ -1530,7 +1538,7 @@ export async function getActivityLogs(params = {}) {
       message: "OK",
     };
   }
-  return apiRequest(`/api/admin/activity-logs${buildQuery(params)}`);
+  return apiRequest(`/api/admin/activity-logs${buildQuery(params)}`, { signal });
 }
 
 export async function downloadActivityLogsCsv(params = {}) {

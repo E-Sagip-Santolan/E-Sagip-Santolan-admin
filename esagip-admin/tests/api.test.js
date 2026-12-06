@@ -248,3 +248,25 @@ test("E-Sagip 1.4 security hardening enforces CSP headers, Review ID flow, force
   );
   assert.ok(rbacSource.includes("current_password"), "RBAC must support Superadmin password confirmation");
 });
+
+test("QA polish: Dashboard Quick Actions open inline modals, remove duplicate Create operation button, and fix operation card actions layout", () => {
+  const dashboardSource = fs.readFileSync(
+    path.join(__dirname, "..", "app", "(admin)", "dashboard", "page.js"),
+    "utf8",
+  );
+  assert.ok(dashboardSource.includes("CreateOperationQuickModal"), "Dashboard should open Create operation popup");
+  assert.ok(dashboardSource.includes("AttendanceCodeQuickModal"), "Dashboard should open Attendance code popup");
+  assert.ok(dashboardSource.includes("ReviewIdsQuickModal"), "Dashboard should open Review IDs popup");
+  assert.ok(dashboardSource.includes("PostAdvisoryQuickModal"), "Dashboard should open Post advisory popup");
+  assert.ok(
+    !dashboardSource.includes("primaryLinkBtn"),
+    "Dashboard header should not render a duplicate Create operation button next to Refresh",
+  );
+
+  const opsCss = fs.readFileSync(
+    path.join(__dirname, "..", "app", "(admin)", "operations", "page.module.css"),
+    "utf8",
+  );
+  assert.ok(opsCss.includes("flex-wrap: nowrap;"), "Operation card bottom row should keep right-side buttons fixed");
+  assert.ok(opsCss.includes("flex: 0 0 auto;"), "Operation card actions container should not shrink or drop left");
+});

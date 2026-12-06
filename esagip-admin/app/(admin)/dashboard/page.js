@@ -7,6 +7,12 @@ import Badge from "@/components/Badge";
 import Button from "@/components/Button";
 import Card from "@/components/Card";
 import DashboardGreeting from "@/components/DashboardGreeting";
+import {
+  AttendanceCodeQuickModal,
+  CreateOperationQuickModal,
+  PostAdvisoryQuickModal,
+  ReviewIdsQuickModal,
+} from "@/components/DashboardQuickModals";
 import Icon from "@/components/Icon";
 import ServerStatusCard from "@/components/ServerStatusCard";
 import { getDashboard } from "@/lib/api";
@@ -64,6 +70,8 @@ export default function DashboardPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [activeQuickModal, setActiveQuickModal] = useState(null); // null | "create_operation" | "attendance_code" | "review_ids" | "post_advisory"
+  const [reviewInitialVolunteer, setReviewInitialVolunteer] = useState(null);
 
   const canManageOperations = can("operation_management", user);
   const canApproveVolunteers = can("volunteer_approvals", user);
@@ -126,16 +134,41 @@ export default function DashboardPage() {
   ];
 
   const quickActions = [
-    canManageOperations && { href: "/operations", icon: "plus", tone: "blue", title: "Create operation", sub: "Schedule a response" },
-    canConfirmAttendance && { href: "/attendance", icon: "key", tone: "green", title: "Attendance code", sub: "Open duty console" },
+    canManageOperations && {
+      key: "create_operation",
+      icon: "plus",
+      tone: "blue",
+      title: "Create operation",
+      sub: "Schedule a response",
+      onClick: () => setActiveQuickModal("create_operation"),
+    },
+    canConfirmAttendance && {
+      key: "attendance_code",
+      icon: "key",
+      tone: "green",
+      title: "Attendance code",
+      sub: "View ongoing codes",
+      onClick: () => setActiveQuickModal("attendance_code"),
+    },
     canApproveVolunteers && {
-      href: "/volunteers",
+      key: "review_ids",
       icon: "users",
       tone: "orange",
       title: "Review IDs",
       sub: `${pendingApprovals} awaiting review`,
+      onClick: () => {
+        setReviewInitialVolunteer(null);
+        setActiveQuickModal("review_ids");
+      },
     },
-    canPublishCommunity && { href: "/community", icon: "community", tone: "red", title: "Post advisory", sub: "Notify the community" },
+    canPublishCommunity && {
+      key: "post_advisory",
+      icon: "community",
+      tone: "red",
+      title: "Post advisory",
+      sub: "Notify the community",
+      onClick: () => setActiveQuickModal("post_advisory"),
+    },
   ].filter(Boolean);
 
   return (
@@ -150,12 +183,6 @@ export default function DashboardPage() {
           <Button variant="secondary" size="small" onClick={() => loadDashboard()} disabled={loading}>
             {loading ? "Refreshing…" : "Refresh"}
           </Button>
-          {canManageOperations && (
-            <Link href="/operations" className={styles.primaryLinkBtn}>
-              <Icon name="plus" className={styles.buttonIcon} />
-              <span>Create operation</span>
-            </Link>
-          )}
         </div>
       </div>
 
@@ -171,7 +198,12 @@ export default function DashboardPage() {
           <h2>QUICK ACTIONS</h2>
           <div className={styles.quickActionList}>
             {quickActions.map((item) => (
-              <Link key={item.href} href={item.href}>
+              <button
+                key={item.key}
+                type="button"
+                className={styles.quickActionBtn}
+                onClick={item.onClick}
+              >
                 <span className={`${styles.actionIcon} ${styles[item.tone]}`}>
                   <Icon name={item.icon} />
                 </span>
@@ -179,7 +211,7 @@ export default function DashboardPage() {
                   <strong>{item.title}</strong>
                   <small>{item.sub}</small>
                 </span>
-              </Link>
+              </button>
             ))}
           </div>
         </section>
@@ -277,14 +309,18 @@ export default function DashboardPage() {
                     <small>{skillsText} · Applied {formatDateTime(volunteer.created_at)}</small>
                   </span>
                   {canApproveVolunteers ? (
-                    <Link
-                      href={`/volunteers?review=${volunteer.id}`}
+                    <button
+                      type="button"
                       className={styles.reviewIdLink}
                       aria-label={`Review Valid ID for ${volunteer.name}`}
+                      onClick={() => {
+                        setReviewInitialVolunteer(volunteer);
+                        setActiveQuickModal("review_ids");
+                      }}
                     >
                       <Icon name="users" />
                       <span>Review ID</span>
-                    </Link>
+                    </button>
                   ) : (
                     <Badge variant="warning">Pending</Badge>
                   )}
@@ -325,6 +361,43 @@ export default function DashboardPage() {
           </div>
         )}
       </Card>
+
+      {canManageOperations && (
+        <CreateOperationQuickModal
+          open={activeQuickModal === "create_operation"}
+          onClose={() => setActiveQuickModal(null)}
+          onSuccess={() => loadDashboard({ silent: true })}
+        />
+      )}
+
+      {canConfirmAttendance && (
+        <AttendanceCodeQuickModal
+          open={activeQuickModal === "attendance_code"}
+          onClose={() => setActiveQuickModal(null)}
+          canManageOperations={canManageOperations}
+          onSuccess={() => loadDashboard({ silent: true })}
+        />
+      )}
+
+      {canApproveVolunteers && (
+        <ReviewIdsQuickModal
+          open={activeQuickModal === "review_ids"}
+          initialVolunteer={reviewInitialVolunteer}
+          onClose={() => {
+            setActiveQuickModal(null);
+            setReviewInitialVolunteer(null);
+          }}
+          onSuccess={() => loadDashboard({ silent: true })}
+        />
+      )}
+
+      {canPublishCommunity && (
+        <PostAdvisoryQuickModal
+          open={activeQuickModal === "post_advisory"}
+          onClose={() => setActiveQuickModal(null)}
+          onSuccess={() => loadDashboard({ silent: true })}
+        />
+      )}
     </div>
   );
 }

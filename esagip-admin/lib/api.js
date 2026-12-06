@@ -19,9 +19,75 @@ import {
 } from "@/lib/auth";
 import { ALL_PERMISSION_KEYS, validatePassword } from "@/lib/rbac";
 
-let mockVolunteers = mockVolunteersSeed.map((item) => ({ ...item, skills: [...item.skills] }));
+let mockVolunteers = [
+  ...mockVolunteersSeed.map((item) => ({
+    ...item,
+    skills: [...item.skills],
+    last_login_at: item.last_login_at || "2026-12-01T08:00:00+08:00",
+    archived_at: null,
+    archive_reason: null,
+    deleted_at: null,
+    deletion_requested_at: null,
+    anonymized_at: null,
+  })),
+  {
+    id: 901,
+    name: "Roberto Bautista",
+    email: "roberto.bautista@example.test",
+    contact_number: "09171239901",
+    address_area: "Zone 5, Santolan",
+    birthdate: "1991-06-12",
+    is_resident: true,
+    status: "approved",
+    is_active: false,
+    rejection_reason: null,
+    approved_by: 1,
+    approved_at: "2025-02-10T09:00:00+08:00",
+    availability: "unavailable",
+    training: "BDRRMC Basic Rescue 2024",
+    has_valid_id: false,
+    last_login_at: "2025-10-01T08:00:00+08:00",
+    archived_at: "2026-11-15T00:00:00+08:00",
+    archive_reason: "inactive_12_months",
+    deleted_at: null,
+    deletion_requested_at: null,
+    anonymized_at: null,
+    skills: [{ id: 1, name: "Relief Goods Packing", category: "Logistics & Relief Operations" }],
+    created_at: "2025-02-08T08:00:00+08:00",
+  },
+  {
+    id: 902,
+    name: "Liza Navarro",
+    email: "liza.navarro@example.test",
+    contact_number: "09171239902",
+    address_area: "Zone 2, Santolan",
+    birthdate: "1996-04-20",
+    is_resident: true,
+    status: "approved",
+    is_active: false,
+    rejection_reason: null,
+    approved_by: 1,
+    approved_at: "2026-01-12T10:00:00+08:00",
+    availability: "unavailable",
+    training: "First Aid Orientation",
+    has_valid_id: false,
+    last_login_at: "2026-11-20T09:00:00+08:00",
+    archived_at: null,
+    archive_reason: null,
+    deleted_at: "2026-11-28T11:30:00+08:00",
+    deletion_requested_at: "2026-11-28T11:30:00+08:00",
+    anonymized_at: null,
+    skills: [{ id: 10, name: "Basic First Aid / CPR", category: "Medical & First Aid" }],
+    created_at: "2026-01-10T08:00:00+08:00",
+  },
+];
 let mockAdmins = mockAdminsSeed.map((item) => ({ ...item, permissions: [...item.permissions] }));
-let mockOperations = mockOperationsSeed.map((item) => ({ ...item, skills: [...(item.skills || [])] }));
+let mockOperations = mockOperationsSeed.map((item) => ({
+  ...item,
+  skills: [...(item.skills || [])],
+  archived_at: item.archived_at ?? null,
+  archived_by: item.archived_by ?? null,
+}));
 let mockAttendance = mockAttendanceSeed.map((item) => ({ ...item }));
 let mockActivityLogs = mockActivityLogsSeed.map((item) => ({ ...item }));
 let mockCommunityItems = (mockCommunitySeed.items || []).map((item) => ({ ...item }));
@@ -270,17 +336,30 @@ export async function getVolunteers(params = {}) {
       availability,
       address_area: addressArea,
       search,
+      archived,
+      deleted,
       page = 1,
       per_page: perPage = 10,
     } = params;
 
+    const showArchived = archived === true || archived === "true" || archived === 1 || archived === "1";
+    const showDeleted = deleted === true || deleted === "true" || deleted === 1 || deleted === "1";
+
     let filtered = [...mockVolunteers];
+    if (showDeleted) {
+      filtered = filtered.filter((v) => Boolean(v.deleted_at) && !v.anonymized_at);
+    } else if (showArchived) {
+      filtered = filtered.filter((v) => !v.deleted_at && Boolean(v.archived_at));
+    } else {
+      filtered = filtered.filter((v) => !v.deleted_at && !v.archived_at);
+    }
+
     if (status) filtered = filtered.filter((v) => v.status === status);
     if (skill) filtered = filtered.filter((v) => v.skills.some((s) => String(s.id) === String(skill)));
     if (availability) filtered = filtered.filter((v) => v.availability === availability);
     if (addressArea) {
       const q = addressArea.toLowerCase();
-      filtered = filtered.filter((v) => v.address_area.toLowerCase().includes(q));
+      filtered = filtered.filter((v) => (v.address_area || "").toLowerCase().includes(q));
     }
     if (search) {
       const q = search.toLowerCase();
@@ -288,8 +367,20 @@ export async function getVolunteers(params = {}) {
         (v) =>
           v.name.toLowerCase().includes(q) ||
           v.email.toLowerCase().includes(q) ||
-          v.contact_number.toLowerCase().includes(q),
+          (v.contact_number || "").toLowerCase().includes(q),
       );
+    }
+
+    if (!showArchived && !showDeleted) {
+      const rank = { pending: 1, approved: 2, rejected: 3 };
+      filtered.sort((a, b) => {
+        const ra = rank[a.status] || 4;
+        const rb = rank[b.status] || 4;
+        if (ra !== rb) return ra - rb;
+        const ta = new Date(a.created_at || 0).getTime();
+        const tb = new Date(b.created_at || 0).getTime();
+        return a.status === "pending" ? ta - tb : tb - ta;
+      });
     }
 
     const safePerPage = Math.min(50, Math.max(1, Number(perPage) || 10));
@@ -310,12 +401,13 @@ export async function getVolunteers(params = {}) {
 
 export async function getVolunteersSummary() {
   if (isMockMode()) {
+    const active = mockVolunteers.filter((v) => !v.deleted_at && !v.archived_at);
     return {
       data: {
-        total: mockVolunteers.length,
-        pending: mockVolunteers.filter((v) => v.status === "pending").length,
-        approved: mockVolunteers.filter((v) => v.status === "approved").length,
-        rejected: mockVolunteers.filter((v) => v.status === "rejected").length,
+        total: active.length,
+        pending: active.filter((v) => v.status === "pending").length,
+        approved: active.filter((v) => v.status === "approved").length,
+        rejected: active.filter((v) => v.status === "rejected").length,
       },
       message: "OK",
     };
@@ -422,6 +514,53 @@ export async function rejectVolunteer(id, reason = "") {
   return apiRequest(`/api/volunteers/${id}/reject`, { method: "POST", body });
 }
 
+export async function archiveVolunteer(id, reason = "manual_archive") {
+  if (isMockMode()) {
+    const volunteer = mockVolunteers.find((v) => String(v.id) === String(id));
+    if (!volunteer) throw new ApiError("Not found.", { status: 404 });
+    if (volunteer.deleted_at) throw new ApiError("Deactivated accounts cannot be archived.", { status: 409 });
+    volunteer.archived_at = new Date().toISOString();
+    volunteer.archive_reason = String(reason || "manual_archive").trim();
+    volunteer.is_active = false;
+    appendMockActivityLog("volunteer_archived", "Volunteers", `Archived volunteer ${volunteer.name}.`);
+    return { data: { ...volunteer }, message: "Volunteer archived." };
+  }
+  const cleanReason = String(reason || "").trim();
+  return apiRequest(`/api/volunteers/${id}/archive`, {
+    method: "POST",
+    body: cleanReason ? { reason: cleanReason } : {},
+  });
+}
+
+export async function reactivateVolunteer(id) {
+  if (isMockMode()) {
+    const volunteer = mockVolunteers.find((v) => String(v.id) === String(id));
+    if (!volunteer) throw new ApiError("Not found.", { status: 404 });
+    if (!volunteer.archived_at) throw new ApiError("Volunteer is not archived.", { status: 409 });
+    volunteer.archived_at = null;
+    volunteer.archive_reason = null;
+    volunteer.is_active = true;
+    volunteer.last_login_at = new Date().toISOString();
+    appendMockActivityLog("volunteer_reactivated", "Volunteers", `Reactivated volunteer ${volunteer.name}.`);
+    return { data: { ...volunteer }, message: "Volunteer reactivated." };
+  }
+  return apiRequest(`/api/volunteers/${id}/reactivate`, { method: "POST" });
+}
+
+export async function restoreVolunteer(id) {
+  if (isMockMode()) {
+    const volunteer = mockVolunteers.find((v) => String(v.id) === String(id));
+    if (!volunteer) throw new ApiError("Not found.", { status: 404 });
+    if (!volunteer.deleted_at) throw new ApiError("Volunteer is not soft-deleted.", { status: 409 });
+    volunteer.deleted_at = null;
+    volunteer.deletion_requested_at = null;
+    volunteer.is_active = true;
+    appendMockActivityLog("volunteer_restored", "Volunteers", `Restored soft-deleted volunteer ${volunteer.name}.`);
+    return { data: { ...volunteer }, message: "Volunteer account restored." };
+  }
+  return apiRequest(`/api/volunteers/${id}/restore`, { method: "POST" });
+}
+
 export async function getAdmins(params = {}) {
   if (isMockMode()) {
     const { page = 1, per_page: perPage = 15 } = params;
@@ -526,8 +665,11 @@ function hydrateMockOperation(op) {
 
 export async function getOperations(params = {}) {
   if (isMockMode()) {
-    const { status, skill, search, page = 1, per_page: perPage = 10 } = params;
-    let list = mockOperations.map(hydrateMockOperation);
+    const { status, skill, search, archived, page = 1, per_page: perPage = 10 } = params;
+    const showArchived = archived === true || archived === "true" || archived === 1 || archived === "1";
+    let list = mockOperations
+      .filter((op) => (showArchived ? Boolean(op.archived_at) : !op.archived_at))
+      .map(hydrateMockOperation);
 
     if (status) {
       list = list.filter((op) => op.display_status === status);
@@ -544,6 +686,20 @@ export async function getOperations(params = {}) {
           op.location.toLowerCase().includes(q),
       );
     }
+
+    const rank = { ongoing: 1, scheduled: 2, completed: 3, cancelled: 4 };
+    list.sort((a, b) => {
+      const ra = rank[a.display_status] || 5;
+      const rb = rank[b.display_status] || 5;
+      if (ra !== rb) return ra - rb;
+      if (a.display_status === "ongoing") {
+        return new Date(a.ends_at || 0).getTime() - new Date(b.ends_at || 0).getTime();
+      }
+      if (a.display_status === "scheduled") {
+        return new Date(a.starts_at || 0).getTime() - new Date(b.starts_at || 0).getTime();
+      }
+      return new Date(b.starts_at || 0).getTime() - new Date(a.starts_at || 0).getTime();
+    });
 
     const safePerPage = Math.min(50, Math.max(1, Number(perPage) || 10));
     const total = list.length;
@@ -748,6 +904,36 @@ export async function cancelOperation(id) {
   return apiRequest(`/api/operations/${id}/cancel`, { method: "POST" });
 }
 
+export async function archiveOperation(id) {
+  if (isMockMode()) {
+    const op = mockOperations.find((item) => String(item.id) === String(id));
+    if (!op) throw new ApiError("Not found.", { status: 404 });
+    const hydrated = hydrateMockOperation(op);
+    if (!["completed", "cancelled"].includes(hydrated.display_status)) {
+      throw new ApiError("Only completed or cancelled operations can be archived.", { status: 409 });
+    }
+    const actor = getMockCurrentUser();
+    op.archived_at = new Date().toISOString();
+    op.archived_by = actor?.id || 1;
+    appendMockActivityLog("operation_archived", "Operations", `Archived operation: ${op.title}.`);
+    return { data: hydrateMockOperation(op), message: "Operation archived." };
+  }
+  return apiRequest(`/api/operations/${id}/archive`, { method: "POST" });
+}
+
+export async function unarchiveOperation(id) {
+  if (isMockMode()) {
+    const op = mockOperations.find((item) => String(item.id) === String(id));
+    if (!op) throw new ApiError("Not found.", { status: 404 });
+    if (!op.archived_at) throw new ApiError("Operation is not archived.", { status: 409 });
+    op.archived_at = null;
+    op.archived_by = null;
+    appendMockActivityLog("operation_unarchived", "Operations", `Restored operation from archive: ${op.title}.`);
+    return { data: hydrateMockOperation(op), message: "Operation restored from archive." };
+  }
+  return apiRequest(`/api/operations/${id}/unarchive`, { method: "POST" });
+}
+
 export async function getSignups(operationId, params = {}) {
   if (isMockMode()) {
     const op = mockOperations.find((item) => String(item.id) === String(operationId));
@@ -831,6 +1017,12 @@ export async function confirmAttendance(id) {
     if (!record) throw new ApiError("Not found.", { status: 404 });
     if (record.status !== "pending") {
       throw new ApiError("Only pending attendance records can be confirmed.", { status: 409 });
+    }
+    if (!record.checkout_at) {
+      throw new ApiError(
+        "Cannot confirm attendance before the volunteer checks out. Use Release & Confirm Early instead.",
+        { status: 409 },
+      );
     }
     const actor = getMockCurrentUser();
     record.status = "confirmed";

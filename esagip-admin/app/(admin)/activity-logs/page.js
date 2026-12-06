@@ -74,12 +74,16 @@ export default function ActivityLogsPage() {
   }, []);
 
   useEffect(() => {
+    const trimmed = search.trim();
     const timer = window.setTimeout(() => {
-      setDebouncedSearch(search.trim());
-      setPage(1);
-    }, 250);
+      if (trimmed !== debouncedSearch) {
+        setLoading(true);
+        setDebouncedSearch(trimmed);
+        setPage(1);
+      }
+    }, 300);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [search, debouncedSearch]);
 
   useEffect(() => {
     if (!hasAccess) return undefined;
@@ -290,15 +294,23 @@ export default function ActivityLogsPage() {
             : "No matching audit records"
         }
       >
-        {loading ? (
-          <p className={styles.loadingState}>Loading activity logs…</p>
-        ) : (
-          <Table
-            columns={columns}
-            rows={logs}
-            emptyMessage="No activity log entries match the current filters."
-          />
+        {loading && logs.length > 0 && (
+          <div className={styles.loadingBar} role="status" aria-live="polite">
+            <span className={styles.spinner} aria-hidden="true" />
+            <span>Updating activity logs…</span>
+          </div>
         )}
+
+        <Table
+          columns={columns}
+          rows={logs}
+          loading={loading}
+          emptyMessage={
+            loading
+              ? "Loading activity logs…"
+              : "No activity log entries match the current filters."
+          }
+        />
 
         <div className={styles.pagination}>
           <span className={styles.pageMeta}>

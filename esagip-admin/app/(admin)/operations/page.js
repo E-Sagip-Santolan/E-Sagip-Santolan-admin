@@ -11,6 +11,7 @@ import Modal from "@/components/Modal";
 import Select from "@/components/Select";
 import Table from "@/components/Table";
 import {
+  archiveOperation,
   cancelOperation,
   completeOperation,
   createOperation,
@@ -20,6 +21,7 @@ import {
   getSignups,
   getSkills,
   removeSignup,
+  unarchiveOperation,
   updateOperation,
 } from "@/lib/api";
 import { can } from "@/lib/auth";
@@ -35,7 +37,14 @@ const STATUS_TABS = [
   { value: "ongoing", label: "Ongoing" },
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
+  { value: "archived", label: "Archived" },
 ];
+
+function formatCheckinCode(code) {
+  const digits = String(code || "").replace(/\s+/g, "");
+  if (digits.length === 6) return `${digits.slice(0, 3)} ${digits.slice(3)}`;
+  return digits || "—";
+}
 
 const AVAILABILITY_OPTIONS = [
   { value: "", label: "All availability" },
@@ -94,12 +103,15 @@ export default function OperationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [createdCodeBanner, setCreatedCodeBanner] = useState(null); // { title, code }
+  const [copiedCodeKey, setCopiedCodeKey] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
 
   // Filters
   const [statusFilter, setStatusFilter] = useState("");
   const [skillFilter, setSkillFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
 
   // Create / Edit Modal
@@ -149,11 +161,24 @@ export default function OperationsPage() {
   }, []);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      if (search !== debouncedSearch) {
+        setLoading(true);
+        setDebouncedSearch(search);
+        setPage(1);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, debouncedSearch]);
+
+  useEffect(() => {
     let active = true;
+    const isArchivedTab = statusFilter === "archived";
     getOperations({
-      status: statusFilter,
+      status: isArchivedTab ? "" : statusFilter,
+      archived: isArchivedTab ? "true" : undefined,
       skill: skillFilter,
-      search,
+      search: debouncedSearch,
       page,
       per_page: 10,
     })
@@ -174,7 +199,20 @@ export default function OperationsPage() {
     return () => {
       active = false;
     };
-  }, [statusFilter, skillFilter, search, page, reloadTick]);
+  }, [statusFilter, skillFilter, debouncedSearch, page, reloadTick]);
+
+  async function handleCopyCode(key, code) {
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(String(code));
+      setCopiedCodeKey(key);
+      setTimeout(() => {
+        setCopiedCodeKey((current) => (current === key ? "" : current));
+      }, 2000);
+    } catch {
+      setNotice(`Check-in code: ${code}`);
+    }
+  }
 
   function openCreateModal() {
     const defaults = defaultStartEnd();
@@ -291,8 +329,17 @@ export default function OperationsPage() {
         await updateOperation(editingOp.id, payload);
         setNotice(`Updated "${payload.title}".`);
       } else {
-        await createOperation(payload);
-        setNotice(`Created "${payload.title}".`);
+        const created = await createOperation(payload);
+        const createdCode = created?.data?.checkin_code;
+        if (createdCode) {
+          setCreatedCodeBanner({
+            title: created?.data?.title || payload.title,
+            code: String(createdCode),
+          });
+          setNotice("");
+        } else {
+          setNotice(`Created "${payload.title}".`);
+        }
       }
       setFormOpen(false);
       setLoading(true);
@@ -319,9 +366,15 @@ export default function OperationsPage() {
       if (confirmAction.type === "complete") {
         await completeOperation(confirmAction.operation.id);
         setNotice(`Marked "${confirmAction.operation.title}" as completed.`);
-      } else {
+      } else if (confirmAction.type === "cancel") {
         await cancelOperation(confirmAction.operation.id);
         setNotice(`Cancelled "${confirmAction.operation.title}".`);
+      } else if (confirmAction.type === "archive") {
+        await archiveOperation(confirmAction.operation.id);
+        setNotice(`Archived "${confirmAction.operation.title}". You can restore it anytime from the Archived tab.`);
+      } else if (confirmAction.type === "unarchive") {
+        await unarchiveOperation(confirmAction.operation.id);
+        setNotice(`Restored "${confirmAction.operation.title}" back to operations.`);
       }
       setConfirmAction(null);
       setLoading(true);
@@ -491,6 +544,35 @@ export default function OperationsPage() {
         </Button>
       </div>
 
+      {createdCodeBanner && (
+        <div className={styles.createdCodeBanner} role="status">
+          <div className={styles.createdCodeBody}>
+            <span className={styles.createdCodeEyebrow}>Operation created · Share check-in code</span>
+            <strong>{createdCodeBanner.title}</strong>
+            <p>Volunteers can enter this 6-digit code in the mobile app once the operation starts.</p>
+          </div>
+          <div className={styles.createdCodeRight}>
+            <span className={styles.createdCodeValue} aria-label={`Check-in code ${createdCodeBanner.code}`}>
+              {formatCheckinCode(createdCodeBanner.code)}
+            </span>
+            <Button
+              size="small"
+              onClick={() => handleCopyCode("created-banner", createdCodeBanner.code)}
+            >
+              {copiedCodeKey === "created-banner" ? "Copied!" : "Copy code"}
+            </Button>
+            <button
+              type="button"
+              className={styles.bannerDismiss}
+              onClick={() => setCreatedCodeBanner(null)}
+              aria-label="Dismiss check-in code banner"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+
       {notice && (
         <div className={styles.notice} role="status">
           <span>{notice}</span>
@@ -553,8 +635,11 @@ export default function OperationsPage() {
                 aria-selected={statusFilter === tab.value}
                 className={`${styles.tab} ${statusFilter === tab.value ? styles.tabActive : ""}`.trim()}
                 onClick={() => {
-                  setStatusFilter(tab.value);
-                  setPage(1);
+                  if (statusFilter !== tab.value) {
+                    setLoading(true);
+                    setStatusFilter(tab.value);
+                    setPage(1);
+                  }
                 }}
               >
                 {tab.label}
@@ -571,7 +656,6 @@ export default function OperationsPage() {
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                setPage(1);
               }}
             />
             <Select
@@ -579,6 +663,7 @@ export default function OperationsPage() {
               options={skillOptions}
               value={skillFilter}
               onChange={(event) => {
+                setLoading(true);
                 setSkillFilter(event.target.value);
                 setPage(1);
               }}
@@ -586,18 +671,48 @@ export default function OperationsPage() {
           </div>
         </div>
 
-        {loading ? (
-          <div className={styles.emptyState}>Loading operations…</div>
+        {loading && operations.length > 0 && (
+          <div className={styles.loadingBar} role="status" aria-live="polite">
+            <span className={styles.spinner} aria-hidden="true" />
+            <span>Updating operations…</span>
+          </div>
+        )}
+
+        {loading && operations.length === 0 ? (
+          <div className={styles.emptyState}>
+            <span className={styles.spinnerInline} aria-hidden="true" /> Loading operations…
+          </div>
         ) : operations.length === 0 ? (
           <div className={styles.emptyState}>
-            <strong>No operations found</strong>
-            <p>Try adjusting your status or search filter, or create a new Barangay Santolan operation.</p>
+            <strong>
+              {statusFilter === "archived" ? "No archived operations" : "No operations found"}
+            </strong>
+            <p>
+              {statusFilter === "archived"
+                ? "Completed or cancelled operations you archive will appear here and remain available for reports."
+                : "Try adjusting your status or search filter, or create a new Barangay Santolan operation."}
+            </p>
           </div>
         ) : (
-          <div className={styles.opList}>
+          <div
+            className={`${styles.opList} ${loading ? styles.opListLoading : ""}`.trim()}
+            aria-busy={loading ? "true" : undefined}
+          >
             {operations.map((op) => {
               const displayStatus = op.display_status || op.status;
-              const canManageState = op.status === "scheduled" && displayStatus !== "completed" && displayStatus !== "cancelled";
+              const isArchived = Boolean(op.archived_at) || statusFilter === "archived";
+              const canManageState =
+                !isArchived &&
+                op.status === "scheduled" &&
+                displayStatus !== "completed" &&
+                displayStatus !== "cancelled";
+              const canArchive =
+                !isArchived && (displayStatus === "completed" || displayStatus === "cancelled");
+              const showCardCheckinCode =
+                !isArchived &&
+                (displayStatus === "scheduled" || displayStatus === "ongoing") &&
+                Boolean(op.checkin_code);
+              const copyKey = `op-${op.id}`;
               const pct = op.volunteer_slots > 0
                 ? Math.min(100, Math.round(((op.signed_up_count || 0) / op.volunteer_slots) * 100))
                 : 0;
@@ -608,7 +723,8 @@ export default function OperationsPage() {
                     <div className={styles.opTitleGroup}>
                       <div className={styles.opBadges}>
                         <Badge variant={statusVariant(displayStatus)}>{statusLabel(displayStatus)}</Badge>
-                        {op.is_full && displayStatus !== "completed" && displayStatus !== "cancelled" && (
+                        {isArchived && <Badge variant="neutral">Archived</Badge>}
+                        {op.is_full && !isArchived && displayStatus !== "completed" && displayStatus !== "cancelled" && (
                           <Badge variant="danger">Full</Badge>
                         )}
                       </div>
@@ -649,6 +765,24 @@ export default function OperationsPage() {
                       </svg>
                       {formatScheduleRange(op.starts_at, op.ends_at)}
                     </span>
+                    {showCardCheckinCode && (
+                      <span className={styles.codePill}>
+                        <span className={styles.codePillLabel}>Check-in code</span>
+                        <strong className={styles.codePillValue}>{formatCheckinCode(op.checkin_code)}</strong>
+                        <button
+                          type="button"
+                          className={styles.codeCopyBtn}
+                          onClick={() => handleCopyCode(copyKey, op.checkin_code)}
+                        >
+                          {copiedCodeKey === copyKey ? "Copied!" : "Copy"}
+                        </button>
+                      </span>
+                    )}
+                    {isArchived && op.archived_at && (
+                      <span className={styles.metaItem}>
+                        Archived {formatDateTime(op.archived_at)}
+                      </span>
+                    )}
                   </div>
 
                   <div className={styles.opBottom}>
@@ -668,9 +802,11 @@ export default function OperationsPage() {
                       <Button size="small" variant="secondary" onClick={() => openSignupsModal(op)}>
                         Sign-up list ({op.signed_up_count ?? 0})
                       </Button>
-                      <Button size="small" variant="secondary" onClick={() => openEditModal(op)}>
-                        Edit
-                      </Button>
+                      {!isArchived && (
+                        <Button size="small" variant="secondary" onClick={() => openEditModal(op)}>
+                          Edit
+                        </Button>
+                      )}
                       {canManageState && (
                         <>
                           <Button
@@ -713,6 +849,30 @@ export default function OperationsPage() {
                           </Button>
                         </>
                       )}
+                      {canArchive && (
+                        <Button
+                          size="small"
+                          variant="secondary"
+                          onClick={() => {
+                            setConfirmError("");
+                            setConfirmAction({ type: "archive", operation: op });
+                          }}
+                        >
+                          Archive
+                        </Button>
+                      )}
+                      {isArchived && (
+                        <Button
+                          size="small"
+                          variant="secondary"
+                          onClick={() => {
+                            setConfirmError("");
+                            setConfirmAction({ type: "unarchive", operation: op });
+                          }}
+                        >
+                          Unarchive
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -730,7 +890,10 @@ export default function OperationsPage() {
               type="button"
               className={styles.pageBtn}
               disabled={meta.page <= 1 || loading}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => {
+                setLoading(true);
+                setPage((p) => Math.max(1, p - 1));
+              }}
             >
               Previous
             </button>
@@ -739,7 +902,12 @@ export default function OperationsPage() {
                 key={num}
                 type="button"
                 className={`${styles.pageBtn} ${num === meta.page ? styles.pageBtnActive : ""}`.trim()}
-                onClick={() => setPage(num)}
+                onClick={() => {
+                  if (num !== meta.page) {
+                    setLoading(true);
+                    setPage(num);
+                  }
+                }}
                 disabled={loading}
               >
                 {num}
@@ -749,7 +917,10 @@ export default function OperationsPage() {
               type="button"
               className={styles.pageBtn}
               disabled={meta.page >= meta.last_page || loading}
-              onClick={() => setPage((p) => Math.min(meta.last_page, p + 1))}
+              onClick={() => {
+                setLoading(true);
+                setPage((p) => Math.min(meta.last_page, p + 1));
+              }}
             >
               Next
             </button>
@@ -905,19 +1076,27 @@ export default function OperationsPage() {
         </form>
       </Modal>
 
-      {/* Complete / Cancel Confirmation Modal */}
+      {/* Complete / Cancel / Archive / Unarchive Confirmation Modal */}
       <Modal
         open={Boolean(confirmAction)}
         onClose={() => !confirmSaving && setConfirmAction(null)}
         title={
           confirmAction?.type === "complete"
             ? "Mark operation as completed?"
-            : "Cancel this operation?"
+            : confirmAction?.type === "cancel"
+              ? "Cancel this operation?"
+              : confirmAction?.type === "archive"
+                ? "Archive this operation?"
+                : "Restore archived operation?"
         }
         subtitle={
           confirmAction?.type === "complete"
             ? "Completed operations close volunteer sign-ups and move to operation history."
-            : "Cancelling stops new sign-ups and marks this operation as cancelled for volunteers."
+            : confirmAction?.type === "cancel"
+              ? "Cancelling stops new sign-ups and marks this operation as cancelled for volunteers."
+              : confirmAction?.type === "archive"
+                ? "Archived operations are hidden from active lists, while volunteer hours and attendance reports stay intact."
+                : "Unarchiving returns this operation to the regular Completed or Cancelled list."
         }
         icon={<Icon name="operations" />}
       >
@@ -970,10 +1149,16 @@ export default function OperationsPage() {
 
             <div className={styles.modalActions}>
               <Button variant="secondary" disabled={confirmSaving} onClick={() => setConfirmAction(null)}>
-                Keep open
+                {confirmAction.type === "archive" || confirmAction.type === "unarchive" ? "Cancel" : "Keep open"}
               </Button>
               <Button
-                variant={confirmAction.type === "complete" ? "success" : "danger"}
+                variant={
+                  confirmAction.type === "complete"
+                    ? "success"
+                    : confirmAction.type === "cancel"
+                      ? "danger"
+                      : "primary"
+                }
                 disabled={confirmSaving}
                 onClick={handleConfirmStatusAction}
               >
@@ -981,7 +1166,11 @@ export default function OperationsPage() {
                   ? "Updating…"
                   : confirmAction.type === "complete"
                     ? "Confirm complete"
-                    : "Confirm cancel"}
+                    : confirmAction.type === "cancel"
+                      ? "Confirm cancel"
+                      : confirmAction.type === "archive"
+                        ? "Archive operation"
+                        : "Unarchive operation"}
               </Button>
             </div>
           </div>

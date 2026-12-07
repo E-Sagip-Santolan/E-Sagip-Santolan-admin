@@ -65,7 +65,7 @@ function statusLabel(status) {
 function formatArchiveReason(reason) {
   if (!reason) return "Archived";
   if (reason === "inactive_12_months") return "Inactive 12+ months";
-  if (reason === "manual_archive") return "Archived by admin";
+  if (reason === "manual_archive" || reason === "admin_archived") return "Archived by admin";
   return String(reason).replace(/_/g, " ");
 }
 

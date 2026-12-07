@@ -561,9 +561,14 @@ export async function approveVolunteer(id) {
   return apiRequest(`/api/volunteers/${id}/approve`, { method: "POST" });
 }
 
-export async function rejectVolunteer(id, reason = "") {
+export async function rejectVolunteer(id, reasonOrPayload = "") {
+  const rawReason =
+    reasonOrPayload && typeof reasonOrPayload === "object"
+      ? reasonOrPayload.reason
+      : reasonOrPayload;
+  const cleanReason = String(rawReason || "").trim();
+
   if (isMockMode()) {
-    const cleanReason = String(reason || "").trim();
     if (cleanReason.length > 255) {
       throw new ApiError("The given data was invalid.", {
         status: 422,
@@ -585,7 +590,6 @@ export async function rejectVolunteer(id, reason = "") {
     return { data: { ...volunteer }, message: "Volunteer rejected." };
   }
 
-  const cleanReason = String(reason || "").trim();
   const body = cleanReason ? { reason: cleanReason } : {};
   return apiRequest(`/api/volunteers/${id}/reject`, { method: "POST", body });
 }

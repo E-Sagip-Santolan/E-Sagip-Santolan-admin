@@ -270,3 +270,42 @@ test("QA polish: Dashboard Quick Actions open inline modals, remove duplicate Cr
   assert.ok(opsCss.includes("flex-wrap: nowrap;"), "Operation card bottom row should keep right-side buttons fixed");
   assert.ok(opsCss.includes("flex: 0 0 auto;"), "Operation card actions container should not shrink or drop left");
 });
+
+test("Backend contract alignment: rejectVolunteer handles string/object safely, RBAC surfaces 422 password errors, and archive reasons include admin_archived", () => {
+  const quickModalsSource = fs.readFileSync(
+    path.join(__dirname, "..", "components", "DashboardQuickModals.js"),
+    "utf8",
+  );
+  assert.ok(
+    quickModalsSource.includes("rejectVolunteer(selectedVolunteer.id, rejectionReason)"),
+    "Dashboard Review IDs popup must pass string rejectionReason to rejectVolunteer",
+  );
+  assert.ok(
+    quickModalsSource.includes("Requires operation_management access to view code"),
+    "AttendanceCodeQuickModal should explain missing checkin_code for non-operation admins",
+  );
+
+  const apiSource = fs.readFileSync(path.join(__dirname, "..", "lib", "api.js"), "utf8");
+  assert.ok(
+    apiSource.includes('typeof reasonOrPayload === "object"'),
+    "rejectVolunteer should safely normalize string or object payloads",
+  );
+
+  const rbacSource = fs.readFileSync(
+    path.join(__dirname, "..", "app", "(admin)", "rbac", "page.js"),
+    "utf8",
+  );
+  assert.ok(
+    rbacSource.includes("manageErrors.current_password"),
+    "RBAC Manage Access modal must surface backend 422 current_password errors",
+  );
+
+  const volunteersSource = fs.readFileSync(
+    path.join(__dirname, "..", "app", "(admin)", "volunteers", "page.js"),
+    "utf8",
+  );
+  assert.ok(
+    volunteersSource.includes('"admin_archived"'),
+    "Volunteers page should format backend default admin_archived reason cleanly",
+  );
+});

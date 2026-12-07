@@ -63,6 +63,7 @@ export default function RbacPage() {
     permissions: [],
     current_password: "",
   });
+  const [manageErrors, setManageErrors] = useState({});
   const [manageErrorMsg, setManageErrorMsg] = useState("");
   const [manageSaving, setManageSaving] = useState(false);
 
@@ -189,6 +190,7 @@ export default function RbacPage() {
       permissions: perms,
       current_password: "",
     });
+    setManageErrors({});
     setManageErrorMsg("");
   }
 
@@ -237,14 +239,19 @@ export default function RbacPage() {
   async function handleManageSubmit(event) {
     event.preventDefault();
     if (!manageTarget) return;
+    setManageErrors({});
     setManageErrorMsg("");
 
+    const errors = {};
     if (!manageForm.name.trim()) {
-      setManageErrorMsg("Administrator name is required.");
-      return;
+      errors.name = "Administrator name is required.";
     }
     if (managePrivilegeChanged && !manageForm.current_password) {
-      setManageErrorMsg("Re-enter your Superadmin password to confirm role or permission changes.");
+      errors.current_password = "Re-enter your Superadmin password to confirm role or permission changes.";
+    }
+    if (Object.keys(errors).length) {
+      setManageErrors(errors);
+      setManageErrorMsg(Object.values(errors)[0]);
       return;
     }
 
@@ -267,7 +274,18 @@ export default function RbacPage() {
       setLoading(true);
       setReloadTick((t) => t + 1);
     } catch (err) {
-      setManageErrorMsg(err instanceof Error ? err.message : "Failed to update administrator access.");
+      let firstFieldError = "";
+      if (err?.errors) {
+        const mapped = {};
+        Object.entries(err.errors).forEach(([k, v]) => {
+          mapped[k] = Array.isArray(v) ? v[0] : String(v);
+        });
+        setManageErrors(mapped);
+        firstFieldError = Object.values(mapped)[0] || "";
+      }
+      setManageErrorMsg(
+        firstFieldError || (err instanceof Error ? err.message : "Failed to update administrator access."),
+      );
     } finally {
       setManageSaving(false);
     }
@@ -550,6 +568,7 @@ export default function RbacPage() {
                 label="Full name"
                 value={manageForm.name}
                 onChange={(event) => setManageForm((prev) => ({ ...prev, name: event.target.value }))}
+                error={manageErrors.name}
               />
               <Select
                 label="Account status"
@@ -631,6 +650,7 @@ export default function RbacPage() {
                   onChange={(event) =>
                     setManageForm((prev) => ({ ...prev, current_password: event.target.value }))
                   }
+                  error={manageErrors.current_password}
                 />
               </div>
             )}

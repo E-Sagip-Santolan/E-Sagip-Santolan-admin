@@ -453,27 +453,36 @@ export function AttendanceCodeQuickModal({ open, onClose, canManageOperations, o
         </div>
 
         <div className={styles.codeCardRight}>
-          <span className={styles.codeDisplay} aria-label={`Attendance code for ${op.title}`}>
-            {formatCode(op.checkin_code)}
-          </span>
-          <Button
-            size="small"
-            variant="primary"
-            disabled={!op.checkin_code}
-            onClick={() => handleCopy(op)}
-          >
-            {copiedId === op.id ? "Copied!" : "Copy code"}
-          </Button>
-          {canManageOperations && (
-            <Button
-              size="small"
-              variant="secondary"
-              loading={regenId === op.id}
-              disabled={regenId !== null}
-              onClick={() => handleRegenerate(op)}
-            >
-              Regenerate
-            </Button>
+          {op.checkin_code ? (
+            <>
+              <span className={styles.codeDisplay} aria-label={`Attendance code for ${op.title}`}>
+                {formatCode(op.checkin_code)}
+              </span>
+              <Button
+                size="small"
+                variant="primary"
+                onClick={() => handleCopy(op)}
+              >
+                {copiedId === op.id ? "Copied!" : "Copy code"}
+              </Button>
+              {canManageOperations && (
+                <Button
+                  size="small"
+                  variant="secondary"
+                  loading={regenId === op.id}
+                  disabled={regenId !== null}
+                  onClick={() => handleRegenerate(op)}
+                >
+                  Regenerate
+                </Button>
+              )}
+            </>
+          ) : (
+            <small style={{ color: "var(--color-text-secondary)", fontSize: "0.75rem" }}>
+              {canManageOperations
+                ? "Code unavailable"
+                : "Requires operation_management access to view code"}
+            </small>
           )}
         </div>
       </div>
@@ -663,9 +672,7 @@ export function ReviewIdsQuickModal({ open, onClose, initialVolunteer = null, on
         await approveVolunteer(selectedVolunteer.id);
         showToast({ message: `Approved ${selectedVolunteer.name}.`, variant: "success" });
       } else {
-        await rejectVolunteer(selectedVolunteer.id, {
-          reason: rejectionReason.trim() || undefined,
-        });
+        await rejectVolunteer(selectedVolunteer.id, rejectionReason);
         showToast({ message: `Rejected ${selectedVolunteer.name}.`, variant: "info" });
       }
 

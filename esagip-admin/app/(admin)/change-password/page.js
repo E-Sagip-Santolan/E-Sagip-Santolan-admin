@@ -190,7 +190,7 @@ export default function ChangePasswordPage() {
           >
             <div className={styles.sessionBox}>
               <p>
-                Admin Portal sessions expire automatically after <strong>12 hours</strong> and lock after{" "}
+                Admin Portal sessions expire automatically after <strong>7 days</strong> and lock after{" "}
                 <strong>30 minutes</strong> of inactivity. You can also sign out of every active browser and
                 device immediately.
               </p>

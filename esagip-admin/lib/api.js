@@ -902,6 +902,92 @@ export async function createOperation({
   });
 }
 
+const SCAN_ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const SCAN_MAX_BYTES = 5 * 1024 * 1024;
+
+export async function scanOperationPaper(file) {
+  if (!file) {
+    throw new ApiError("Please select or capture an image of the operation form.", { status: 422 });
+  }
+  const mime = String(file.type || "").toLowerCase();
+  if (mime && !SCAN_ALLOWED_TYPES.includes(mime)) {
+    throw new ApiError("Unsupported image format. Please upload a JPG, PNG, or WEBP image.", {
+      status: 422,
+      errors: { image: ["Only JPG, PNG, or WEBP images are supported."] },
+    });
+  }
+  if (typeof file.size === "number" && file.size > SCAN_MAX_BYTES) {
+    throw new ApiError("Image exceeds the 5 MB file size limit.", {
+      status: 422,
+      errors: { image: ["Image must be 5 MB or smaller."] },
+    });
+  }
+
+  if (isMockMode()) {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const yyyy = tomorrow.getFullYear();
+    const mm = String(tomorrow.getMonth() + 1).padStart(2, "0");
+    const dd = String(tomorrow.getDate()).padStart(2, "0");
+    return {
+      data: {
+        title: "Flood Relief Distribution",
+        description: "Distribute relief packs to affected families in Zone 3.",
+        location: "Santolan Multi-Purpose Hall",
+        starts_at: `${yyyy}-${mm}-${dd}T08:00:00+08:00`,
+        ends_at: `${yyyy}-${mm}-${dd}T12:00:00+08:00`,
+        volunteer_slots: 15,
+        skills: [1, 3],
+        safety_reminder: "Wear boots and bring drinking water.",
+        warnings: ["End time was not clearly written; please verify."],
+      },
+      message: "Paper form scanned.",
+    };
+  }
+
+  const apiUrl = getApiBaseUrl();
+  const headers = { Accept: "application/json" };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const formData = new FormData();
+  formData.append("image", file);
+
+  let response;
+  try {
+    response = await fetch(`${apiUrl}/api/operations/scan-paper`, {
+      method: "POST",
+      headers,
+      body: formData,
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new ApiError(
+      error instanceof Error ? `Unable to reach the API: ${error.message}` : "Unable to reach the API.",
+      { status: 0 },
+    );
+  }
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      redirectToSignInOnUnauthorized();
+    }
+    const message = payload?.message || `Scan failed with HTTP ${response.status}.`;
+    throw new ApiError(message, {
+      status: response.status,
+      errors: response.status === 422 ? payload?.errors || null : null,
+    });
+  }
+
+  return payload;
+}
+
 export async function updateOperation(id, updates) {
   if (isMockMode()) {
     const op = mockOperations.find((item) => String(item.id) === String(id));

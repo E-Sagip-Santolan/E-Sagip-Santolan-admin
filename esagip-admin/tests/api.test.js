@@ -368,3 +368,50 @@ test("Defense discrepancies: Community page supports /api/admin/app-help-entries
     assert.ok(communitySource.includes(field), `Missing ${field} in community/page.js`);
   }
 });
+
+test("Operations AI Scan Paper Form (Beta) matches POST /api/operations/scan-paper contract", () => {
+  const apiSource = fs.readFileSync(path.join(__dirname, "..", "lib", "api.js"), "utf8");
+  assert.ok(
+    apiSource.includes("export async function scanOperationPaper"),
+    "Missing scanOperationPaper export in lib/api.js",
+  );
+  assert.ok(
+    apiSource.includes("/api/operations/scan-paper"),
+    "scanOperationPaper must call /api/operations/scan-paper",
+  );
+
+  const panelSource = fs.readFileSync(
+    path.join(__dirname, "..", "components", "ScanPaperOperationPanel.js"),
+    "utf8",
+  );
+  for (const expected of [
+    "Scan Paper Form (Beta)",
+    "Only scan operation details. Do not scan pages containing personal resident or volunteer information.",
+    'capture="environment"',
+    "Scanning paperwork with AI...",
+    "AI extracted the details below. Please review and edit before saving.",
+    "Too many scan requests. Please wait a minute and try again.",
+    "Could not read the form right now. Please try a clearer photo or fill out the form manually.",
+    "Asia/Manila",
+  ]) {
+    assert.ok(panelSource.includes(expected), `Missing "${expected}" in ScanPaperOperationPanel.js`);
+  }
+
+  const opsSource = fs.readFileSync(
+    path.join(__dirname, "..", "app", "(admin)", "operations", "page.js"),
+    "utf8",
+  );
+  assert.ok(
+    opsSource.includes("ScanPaperOperationPanel"),
+    "Operations Create modal must render ScanPaperOperationPanel",
+  );
+
+  const quickSource = fs.readFileSync(
+    path.join(__dirname, "..", "components", "DashboardQuickModals.js"),
+    "utf8",
+  );
+  assert.ok(
+    quickSource.includes("ScanPaperOperationPanel"),
+    "Dashboard CreateOperationQuickModal must render ScanPaperOperationPanel",
+  );
+});

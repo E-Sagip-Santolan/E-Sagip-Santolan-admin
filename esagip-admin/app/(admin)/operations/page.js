@@ -9,6 +9,7 @@ import Icon from "@/components/Icon";
 import Input from "@/components/Input";
 import LoadingBar from "@/components/LoadingBar";
 import Modal from "@/components/Modal";
+import ScanPaperOperationPanel, { toManilaDatetimeLocal } from "@/components/ScanPaperOperationPanel";
 import Select from "@/components/Select";
 import { OperationCardSkeleton } from "@/components/Skeleton";
 import Table from "@/components/Table";
@@ -1070,6 +1071,47 @@ export default function OperationsPage() {
 
           {formLoadingDetail && (
             <p className={styles.helperText}>Loading full operation details…</p>
+          )}
+
+          {!editingOp && (
+            <ScanPaperOperationPanel
+              disabled={formSaving}
+              onExtracted={(extracted) => {
+                setFormState((prev) => {
+                  const next = {
+                    ...prev,
+                    title: extracted.title ?? prev.title,
+                    description: extracted.description ?? prev.description,
+                    location: extracted.location ?? prev.location,
+                    starts_at: extracted.starts_at
+                      ? toManilaDatetimeLocal(extracted.starts_at) || prev.starts_at
+                      : prev.starts_at,
+                    ends_at: extracted.ends_at
+                      ? toManilaDatetimeLocal(extracted.ends_at) || prev.ends_at
+                      : prev.ends_at,
+                    volunteer_slots:
+                      extracted.volunteer_slots !== null && extracted.volunteer_slots !== undefined
+                        ? String(extracted.volunteer_slots)
+                        : prev.volunteer_slots,
+                    safety_reminder: extracted.safety_reminder ?? prev.safety_reminder,
+                    skills: Array.isArray(extracted.skills)
+                      ? extracted.skills.map(Number).filter((id) => Number.isInteger(id))
+                      : prev.skills,
+                  };
+                  const missing = {};
+                  if (!String(next.title || "").trim()) missing.title = "Please enter the operation title.";
+                  if (!String(next.location || "").trim()) missing.location = "Please enter the location.";
+                  if (!next.starts_at) missing.starts_at = "Please verify the start date and time.";
+                  if (!next.ends_at) missing.ends_at = "Please verify the end date and time.";
+                  if (!next.volunteer_slots) missing.volunteer_slots = "Please verify volunteer slots.";
+                  if (!String(next.safety_reminder || "").trim()) {
+                    missing.safety_reminder = "Please verify the safety reminder.";
+                  }
+                  setFormErrors(missing);
+                  return next;
+                });
+              }}
+            />
           )}
 
           <div className={styles.twoCol}>

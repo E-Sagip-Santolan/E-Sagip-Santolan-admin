@@ -7,6 +7,7 @@ import Card from "@/components/Card";
 import Icon from "@/components/Icon";
 import Input from "@/components/Input";
 import Modal from "@/components/Modal";
+import PasswordStrengthMeter from "@/components/PasswordStrengthMeter";
 import Select from "@/components/Select";
 import Table from "@/components/Table";
 import { useToast } from "@/components/ToastProvider";
@@ -464,6 +465,7 @@ export default function RbacPage() {
               onChange={(event) => setCreateForm((prev) => ({ ...prev, password: event.target.value }))}
               error={createErrors.password}
             />
+            <PasswordStrengthMeter password={createForm.password} />
             <p className={styles.helperText}>
               At least 8 characters with letters and numbers. New administrators are prompted to set their own personal password on first sign-in.
             </p>

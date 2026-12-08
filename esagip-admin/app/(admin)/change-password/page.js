@@ -10,6 +10,7 @@ import Card from "@/components/Card";
 import Icon from "@/components/Icon";
 import Input from "@/components/Input";
 import Modal from "@/components/Modal";
+import PasswordStrengthMeter from "@/components/PasswordStrengthMeter";
 import { useToast } from "@/components/ToastProvider";
 import { changePassword } from "@/lib/api";
 import { setAuthNotice } from "@/lib/auth";
@@ -155,15 +156,18 @@ export default function ChangePasswordPage() {
               error={fieldErrors.current_password}
             />
 
-            <Input
-              label="New password"
-              type="password"
-              autoComplete="new-password"
-              placeholder="Min. 8 characters with letters & numbers"
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-              error={fieldErrors.password}
-            />
+            <div>
+              <Input
+                label="New password"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Min. 8 characters with letters & numbers"
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                error={fieldErrors.password}
+              />
+              <PasswordStrengthMeter password={newPassword} />
+            </div>
 
             <Input
               label="Confirm new password"

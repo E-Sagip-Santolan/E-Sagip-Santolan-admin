@@ -8,6 +8,71 @@ import styles from "./ScanPaperOperationPanel.module.css";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_BYTES = 5 * 1024 * 1024;
+const TARGET_COMPRESS_BYTES = 1.5 * 1024 * 1024;
+
+/**
+ * Downscale and JPEG-compress large camera photos in the browser so mobile uploads
+ * stay well under the 5 MB API limit while remaining sharp for Gemini OCR.
+ */
+async function compressImageForScan(file, maxSide = 1600, quality = 0.82) {
+  let bitmap = null;
+  let objectUrl = null;
+  let source = null;
+  let width = 0;
+  let height = 0;
+
+  try {
+    if (typeof createImageBitmap === "function") {
+      bitmap = await createImageBitmap(file);
+      source = bitmap;
+      width = bitmap.width;
+      height = bitmap.height;
+    } else {
+      objectUrl = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Could not decode image."));
+        el.src = objectUrl;
+      });
+      source = img;
+      width = img.naturalWidth || img.width;
+      height = img.naturalHeight || img.height;
+    }
+
+    if (!width || !height) {
+      throw new Error("Invalid image dimensions.");
+    }
+
+    const scale = Math.min(1, maxSide / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Canvas 2D context unavailable.");
+    }
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (result) => (result ? resolve(result) : reject(new Error("Image compression failed."))),
+        "image/jpeg",
+        quality,
+      );
+    });
+
+    return new File([blob], "paper-scan.jpg", { type: "image/jpeg" });
+  } finally {
+    if (bitmap && typeof bitmap.close === "function") {
+      bitmap.close();
+    }
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+}
 
 /**
  * Convert an ISO-8601 timestamp (or offset string) to "YYYY-MM-DDTHH:mm" in Asia/Manila
@@ -53,18 +118,37 @@ export default function ScanPaperOperationPanel({ disabled = false, onExtracted 
     setCameraFallbackNote("");
 
     const mime = String(file.type || "").toLowerCase();
-    if (mime && !ALLOWED_TYPES.includes(mime)) {
-      setScanError("Unsupported image format. Please upload a JPG, PNG, or WEBP image (max 5 MB).");
-      return;
-    }
-    if (file.size > MAX_BYTES) {
-      setScanError("Image is larger than 5 MB. Please choose a smaller photo.");
+    if (mime && !mime.startsWith("image/")) {
+      setScanError("Unsupported file format. Please upload a JPG, PNG, or WEBP image.");
       return;
     }
 
     setScanning(true);
     try {
-      const res = await scanOperationPaper(file);
+      let uploadFile = file;
+      const needsCompression =
+        file.size > TARGET_COMPRESS_BYTES || (mime && !ALLOWED_TYPES.includes(mime));
+
+      if (needsCompression) {
+        try {
+          uploadFile = await compressImageForScan(file, 1600, 0.82);
+          if (uploadFile.size > MAX_BYTES) {
+            uploadFile = await compressImageForScan(file, 1200, 0.7);
+          }
+        } catch {
+          if (mime && !ALLOWED_TYPES.includes(mime)) {
+            setScanError("Unsupported image format. Please upload a JPG, PNG, or WEBP image (max 5 MB).");
+            return;
+          }
+        }
+      }
+
+      if (uploadFile.size > MAX_BYTES) {
+        setScanError("Image is larger than 5 MB. Please choose a smaller photo.");
+        return;
+      }
+
+      const res = await scanOperationPaper(uploadFile);
       const data = res?.data || {};
       const nextWarnings = Array.isArray(data.warnings) ? data.warnings.filter(Boolean) : [];
       setWarnings(nextWarnings);

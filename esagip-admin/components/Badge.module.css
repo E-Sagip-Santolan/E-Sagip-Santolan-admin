@@ -12,8 +12,8 @@
 }
 
 .neutral {
-  background: #f0f3f8;
-  color: var(--color-text-secondary);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
 }
 
 .primary {
@@ -23,15 +23,15 @@
 
 .success {
   background: var(--color-success-soft);
-  color: #169b59;
+  color: var(--color-success);
 }
 
 .warning {
   background: var(--color-warning-soft);
-  color: #b96a1d;
+  color: var(--color-warning);
 }
 
 .danger {
   background: var(--color-danger-soft);
-  color: #c94350;
+  color: var(--color-danger);
 }

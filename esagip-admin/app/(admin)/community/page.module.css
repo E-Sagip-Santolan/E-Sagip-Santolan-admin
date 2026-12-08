@@ -93,15 +93,15 @@
 }
 
 .feedbackSuccess {
-  border-color: #bbf7d0;
-  background: var(--color-success-soft);
-  color: #15803d;
+  border-color: var(--color-success-banner-border);
+  background: var(--color-success-banner-bg);
+  color: var(--color-success-banner-text);
 }
 
 .feedbackError {
-  border-color: #fecaca;
-  background: var(--color-danger-soft);
-  color: #b91c1c;
+  border-color: var(--color-danger-banner-border);
+  background: var(--color-danger-banner-bg);
+  color: var(--color-danger-banner-text);
 }
 
 .tabPanel {

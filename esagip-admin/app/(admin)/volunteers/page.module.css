@@ -25,10 +25,10 @@
   justify-content: space-between;
   gap: 12px;
   padding: 11px 14px;
-  border: 1px solid #bbf7d0;
+  border: 1px solid var(--color-success-banner-border);
   border-radius: var(--radius-md);
-  background: #f0fdf4;
-  color: #166534;
+  background: var(--color-success-banner-bg);
+  color: var(--color-success-banner-text);
   font-size: var(--font-size-xs);
   font-weight: 600;
 }
@@ -43,10 +43,10 @@
 
 .errorBanner {
   padding: 11px 14px;
-  border: 1px solid #fecaca;
+  border: 1px solid var(--color-danger-banner-border);
   border-radius: var(--radius-md);
-  background: #fef2f2;
-  color: #b91c1c;
+  background: var(--color-danger-banner-bg);
+  color: var(--color-danger-banner-text);
   font-size: var(--font-size-xs);
   font-weight: 600;
 }
@@ -167,7 +167,7 @@
 }
 
 .tabActive {
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-primary);
   box-shadow: 0 1px 4px rgb(15 23 42 / 8%);
 }
@@ -217,10 +217,10 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
-  border: 1px solid #bbf7d0;
+  border: 1px solid var(--color-success-banner-border);
   border-radius: 999px;
-  background: #f0fdf4;
-  color: #15803d;
+  background: var(--color-success-banner-bg);
+  color: var(--color-success-banner-text);
   font-size: 0.65rem;
   font-weight: 700;
   white-space: nowrap;
@@ -243,8 +243,8 @@
   flex: 0 0 auto;
   place-items: center;
   border-radius: var(--radius-sm);
-  background: #e4efff;
-  color: #2563eb;
+  background: var(--color-avatar-bg);
+  color: var(--color-avatar-text);
   font-size: var(--font-size-xs);
   font-weight: 700;
 }

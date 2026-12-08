@@ -52,11 +52,11 @@
 }
 
 .groupLabel {
-  padding: 22px 18px 10px;
-  color: var(--color-text-muted);
-  font-size: 0.5625rem;
+  padding: 20px 18px 8px;
+  color: var(--color-text-secondary);
+  font-size: 0.6875rem;
   font-weight: 800;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.12em;
 }
 
 .nav {
@@ -68,13 +68,14 @@
 .link {
   position: relative;
   display: flex;
-  height: 38px;
+  min-height: 40px;
   align-items: center;
   gap: 10px;
   padding: 0 10px;
   border-radius: var(--radius-md);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
   transition: background-color 120ms ease, color 120ms ease;
 }
 

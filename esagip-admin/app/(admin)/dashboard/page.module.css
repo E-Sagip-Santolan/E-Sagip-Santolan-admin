@@ -344,7 +344,7 @@
 
 .metricValue {
   display: block;
-  color: #101725;
+  color: var(--color-text);
   font-size: 2rem;
   line-height: 1.1;
 }

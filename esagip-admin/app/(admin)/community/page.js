@@ -13,18 +13,22 @@ import Select from "@/components/Select";
 import Table from "@/components/Table";
 import {
   archiveCommunityItem,
+  createAppHelpEntry,
   createCommunityItem,
   createEmergencyContact,
   createEvacuationCenter,
   createPreparednessTip,
+  deleteAppHelpEntry,
   deleteEmergencyContact,
   deleteEvacuationCenter,
   deletePreparednessTip,
+  getAppHelpEntries,
   getCommunityItems,
   getEmergencyContacts,
   getEvacuationCenters,
   getPreparednessTips,
   publishCommunityItem,
+  updateAppHelpEntry,
   updateCommunityItem,
   updateEmergencyContact,
   updateEvacuationCenter,
@@ -39,7 +43,29 @@ const TABS = [
   { id: "centers", label: "Evacuation centers", icon: "pin" },
   { id: "contacts", label: "Emergency directory", icon: "phone" },
   { id: "tips", label: "Preparedness tips", icon: "shield" },
+  { id: "app_help", label: "App help (Guide)", icon: "logs" },
 ];
+
+const CENTER_STATUS_OPTIONS = [
+  { value: "open", label: "Open" },
+  { value: "standby", label: "Standby" },
+  { value: "full", label: "Full" },
+  { value: "closed", label: "Closed" },
+];
+
+const TIP_PHASE_OPTIONS = [
+  { value: "", label: "All / General" },
+  { value: "before", label: "Before disaster" },
+  { value: "during", label: "During disaster" },
+  { value: "after", label: "After disaster" },
+];
+
+function getCenterStatusVariant(status) {
+  if (status === "open") return "success";
+  if (status === "standby") return "warning";
+  if (status === "full" || status === "closed") return "danger";
+  return "neutral";
+}
 
 const ITEM_TYPE_OPTIONS = [
   { value: "announcement", label: "Announcement" },
@@ -120,6 +146,10 @@ export default function CommunityPage() {
   const [tips, setTips] = useState([]);
   const [tipsLoading, setTipsLoading] = useState(false);
 
+  // Tab 5: App Help Entries (Guide)
+  const [helpEntries, setHelpEntries] = useState([]);
+  const [helpLoading, setHelpLoading] = useState(false);
+
   // Item Modal (create/edit)
   const [itemModal, setItemModal] = useState({ open: false, editing: null });
   const [itemForm, setItemForm] = useState({ type: "announcement", title: "", body: "" });
@@ -128,21 +158,49 @@ export default function CommunityPage() {
 
   // Center Modal
   const [centerModal, setCenterModal] = useState({ open: false, editing: null });
-  const [centerForm, setCenterForm] = useState({ name: "", address: "", notes: "" });
+  const [centerForm, setCenterForm] = useState({
+    name: "",
+    address: "",
+    status: "open",
+    capacity_summary: "",
+    phone_number: "",
+    notes: "",
+  });
   const [centerErrors, setCenterErrors] = useState({});
   const [centerSaving, setCenterSaving] = useState(false);
 
   // Contact Modal
   const [contactModal, setContactModal] = useState({ open: false, editing: null });
-  const [contactForm, setContactForm] = useState({ name: "", phone_number: "", category: "" });
+  const [contactForm, setContactForm] = useState({
+    name: "",
+    phone_number: "",
+    category: "",
+    hours: "",
+    is_primary: false,
+  });
   const [contactErrors, setContactErrors] = useState({});
   const [contactSaving, setContactSaving] = useState(false);
 
   // Tip Modal
   const [tipModal, setTipModal] = useState({ open: false, editing: null });
-  const [tipForm, setTipForm] = useState({ title: "", body: "", keywords: "", source: "" });
+  const [tipForm, setTipForm] = useState({
+    title: "",
+    body: "",
+    keywords: "",
+    badge: "",
+    phase: "",
+    hazard: "",
+    checklistText: "",
+    source: "",
+  });
   const [tipErrors, setTipErrors] = useState({});
   const [tipSaving, setTipSaving] = useState(false);
+
+  // App Help Modal
+  const [helpModal, setHelpModal] = useState({ open: false, editing: null });
+  const [helpForm, setHelpForm] = useState({ title: "", body: "", keywords: "" });
+  const [helpErrors, setHelpErrors] = useState({});
+  const [helpSaving, setHelpSaving] = useState(false);
 
   // Shared Delete Confirm Modal
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -208,6 +266,19 @@ export default function CommunityPage() {
     }
   }, []);
 
+  const fetchHelpEntries = useCallback(async () => {
+    setHelpLoading(true);
+    try {
+      const res = await getAppHelpEntries();
+      setHelpEntries(res?.data || []);
+      setError("");
+    } catch (err) {
+      setError(err?.message || "Unable to load app help entries.");
+    } finally {
+      setHelpLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!hasAccess) return undefined;
     let active = true;
@@ -261,6 +332,18 @@ export default function CommunityPage() {
         } finally {
           if (active) setTipsLoading(false);
         }
+      } else if (activeTab === "app_help") {
+        try {
+          const res = await getAppHelpEntries();
+          if (active) {
+            setHelpEntries(res?.data || []);
+            setError("");
+          }
+        } catch (err) {
+          if (active) setError(err?.message || "Unable to load app help entries.");
+        } finally {
+          if (active) setHelpLoading(false);
+        }
       }
     })();
     return () => {
@@ -284,6 +367,7 @@ export default function CommunityPage() {
     if (nextTab === "centers") setCentersLoading(true);
     if (nextTab === "contacts") setContactsLoading(true);
     if (nextTab === "tips") setTipsLoading(true);
+    if (nextTab === "app_help") setHelpLoading(true);
   }
 
   // ---- Community Items Handlers ----
@@ -370,8 +454,22 @@ export default function CommunityPage() {
   function openCenterModal(editing = null) {
     setCenterForm(
       editing
-        ? { name: editing.name || "", address: editing.address || "", notes: editing.notes || "" }
-        : { name: "", address: "", notes: "" },
+        ? {
+            name: editing.name || "",
+            address: editing.address || "",
+            status: editing.status || "open",
+            capacity_summary: editing.capacity_summary || "",
+            phone_number: editing.phone_number || "",
+            notes: editing.notes || "",
+          }
+        : {
+            name: "",
+            address: "",
+            status: "open",
+            capacity_summary: "",
+            phone_number: "",
+            notes: "",
+          },
     );
     setCenterErrors({});
     setCenterModal({ open: true, editing });
@@ -418,8 +516,14 @@ export default function CommunityPage() {
   function openContactModal(editing = null) {
     setContactForm(
       editing
-        ? { name: editing.name || "", phone_number: editing.phone_number || "", category: editing.category || "" }
-        : { name: "", phone_number: "", category: "" },
+        ? {
+            name: editing.name || "",
+            phone_number: editing.phone_number || "",
+            category: editing.category || "",
+            hours: editing.hours || "",
+            is_primary: Boolean(editing.is_primary),
+          }
+        : { name: "", phone_number: "", category: "", hours: "", is_primary: false },
     );
     setContactErrors({});
     setContactModal({ open: true, editing });
@@ -470,9 +574,22 @@ export default function CommunityPage() {
             title: editing.title || "",
             body: editing.body || "",
             keywords: editing.keywords || "",
+            badge: editing.badge || "",
+            phase: editing.phase || "",
+            hazard: editing.hazard || "",
+            checklistText: Array.isArray(editing.checklist) ? editing.checklist.join("\n") : "",
             source: editing.source || "",
           }
-        : { title: "", body: "", keywords: "", source: "BDRRMC Santolan" },
+        : {
+            title: "",
+            body: "",
+            keywords: "",
+            badge: "",
+            phase: "",
+            hazard: "",
+            checklistText: "",
+            source: "BDRRMC Santolan",
+          },
     );
     setTipErrors({});
     setTipModal({ open: true, editing });
@@ -486,20 +603,38 @@ export default function CommunityPage() {
     if (tipForm.keywords.trim().length > 500) {
       errs.keywords = "Keywords must be 500 characters or fewer.";
     }
+    const checklistLines = String(tipForm.checklistText || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (checklistLines.length > 20) {
+      errs.checklist = "Checklist can have at most 20 items.";
+    }
     if (Object.keys(errs).length) {
       setTipErrors(errs);
       return;
     }
+
+    const payload = {
+      title: tipForm.title,
+      body: tipForm.body,
+      keywords: tipForm.keywords,
+      badge: tipForm.badge,
+      phase: tipForm.phase,
+      hazard: tipForm.hazard,
+      checklist: checklistLines,
+      source: tipForm.source,
+    };
 
     setTipSaving(true);
     setTipErrors({});
     setFeedback(null);
     try {
       if (tipModal.editing) {
-        const res = await updatePreparednessTip(tipModal.editing.id, tipForm);
+        const res = await updatePreparednessTip(tipModal.editing.id, payload);
         setFeedback({ type: "success", text: res?.message || "Preparedness tip updated." });
       } else {
-        const res = await createPreparednessTip(tipForm);
+        const res = await createPreparednessTip(payload);
         setFeedback({ type: "success", text: res?.message || "Preparedness tip added." });
       }
       setTipModal({ open: false, editing: null });
@@ -510,12 +645,71 @@ export default function CommunityPage() {
           title: err.errors.title?.[0],
           body: err.errors.body?.[0],
           keywords: err.errors.keywords?.[0],
+          badge: err.errors.badge?.[0],
+          phase: err.errors.phase?.[0],
+          hazard: err.errors.hazard?.[0],
+          checklist: err.errors.checklist?.[0],
           source: err.errors.source?.[0],
         });
       }
       setFeedback({ type: "error", text: err?.message || "Unable to save preparedness tip." });
     } finally {
       setTipSaving(false);
+    }
+  }
+
+  // ---- App Help Entries Handlers (Guide) ----
+  function openHelpModal(editing = null) {
+    setHelpForm(
+      editing
+        ? {
+            title: editing.title || "",
+            body: editing.body || "",
+            keywords: editing.keywords || "",
+          }
+        : { title: "", body: "", keywords: "" },
+    );
+    setHelpErrors({});
+    setHelpModal({ open: true, editing });
+  }
+
+  async function handleSaveHelp(event) {
+    event.preventDefault();
+    const errs = {};
+    if (!helpForm.title.trim()) errs.title = "Help topic title is required.";
+    if (!helpForm.body.trim()) errs.body = "Help instructions are required.";
+    if (helpForm.keywords.trim().length > 500) {
+      errs.keywords = "Keywords must be 500 characters or fewer.";
+    }
+    if (Object.keys(errs).length) {
+      setHelpErrors(errs);
+      return;
+    }
+
+    setHelpSaving(true);
+    setHelpErrors({});
+    setFeedback(null);
+    try {
+      if (helpModal.editing) {
+        const res = await updateAppHelpEntry(helpModal.editing.id, helpForm);
+        setFeedback({ type: "success", text: res?.message || "App help entry updated." });
+      } else {
+        const res = await createAppHelpEntry(helpForm);
+        setFeedback({ type: "success", text: res?.message || "App help entry added." });
+      }
+      setHelpModal({ open: false, editing: null });
+      await fetchHelpEntries();
+    } catch (err) {
+      if (err?.errors) {
+        setHelpErrors({
+          title: err.errors.title?.[0],
+          body: err.errors.body?.[0],
+          keywords: err.errors.keywords?.[0],
+        });
+      }
+      setFeedback({ type: "error", text: err?.message || "Unable to save app help entry." });
+    } finally {
+      setHelpSaving(false);
     }
   }
 
@@ -537,6 +731,10 @@ export default function CommunityPage() {
         const res = await deletePreparednessTip(deleteTarget.id);
         setFeedback({ type: "success", text: res?.message || "Preparedness tip deleted." });
         await fetchTips();
+      } else if (deleteTarget.kind === "app_help") {
+        const res = await deleteAppHelpEntry(deleteTarget.id);
+        setFeedback({ type: "success", text: res?.message || "App help entry deleted." });
+        await fetchHelpEntries();
       }
       setDeleteTarget(null);
     } catch (err) {
@@ -549,7 +747,25 @@ export default function CommunityPage() {
   // ---- Table Columns ----
   const centerColumns = [
     { key: "name", label: "Center name", render: (val) => <strong>{val}</strong> },
+    {
+      key: "status",
+      label: "Status",
+      render: (val) => (
+        <Badge variant={getCenterStatusVariant(val || "open")}>
+          {(val || "open").toUpperCase()}
+        </Badge>
+      ),
+    },
     { key: "address", label: "Address" },
+    {
+      key: "capacity_summary",
+      label: "Capacity & phone",
+      render: (val, row) => (
+        <span className={styles.notesCell}>
+          {[val, row.phone_number].filter(Boolean).join(" · ") || "—"}
+        </span>
+      ),
+    },
     {
       key: "notes",
       label: "Notes",
@@ -563,6 +779,7 @@ export default function CommunityPage() {
     {
       key: "actions",
       label: "Actions",
+      stickyRight: true,
       render: (_, row) => (
         <div className={styles.rowActions}>
           <Button size="small" variant="secondary" onClick={() => openCenterModal(row)}>Edit</Button>
@@ -579,7 +796,16 @@ export default function CommunityPage() {
   ];
 
   const contactColumns = [
-    { key: "name", label: "Agency / Contact", render: (val) => <strong>{val}</strong> },
+    {
+      key: "name",
+      label: "Agency / Contact",
+      render: (val, row) => (
+        <div className={styles.rowActions}>
+          <strong>{val}</strong>
+          {row.is_primary && <Badge variant="danger">Primary</Badge>}
+        </div>
+      ),
+    },
     {
       key: "phone_number",
       label: "Hotline number",
@@ -591,6 +817,11 @@ export default function CommunityPage() {
       render: (val) => (val ? <Badge variant="primary">{val}</Badge> : "—"),
     },
     {
+      key: "hours",
+      label: "Hours",
+      render: (val) => <span className={styles.dateCell}>{val || "—"}</span>,
+    },
+    {
       key: "updated_at",
       label: "Updated",
       render: (val) => <span className={styles.dateCell}>{formatDateTime(val)}</span>,
@@ -598,6 +829,7 @@ export default function CommunityPage() {
     {
       key: "actions",
       label: "Actions",
+      stickyRight: true,
       render: (_, row) => (
         <div className={styles.rowActions}>
           <Button size="small" variant="secondary" onClick={() => openContactModal(row)}>Edit</Button>
@@ -614,7 +846,23 @@ export default function CommunityPage() {
   ];
 
   const tipColumns = [
-    { key: "title", label: "Tip title", render: (val) => <strong>{val}</strong> },
+    {
+      key: "title",
+      label: "Tip title",
+      render: (val, row) => (
+        <div>
+          <strong>{val}</strong>
+          <div className={styles.keywordList} style={{ marginTop: 4 }}>
+            {row.badge && <Badge variant="primary">{row.badge}</Badge>}
+            {row.phase && <Badge variant="warning">{row.phase}</Badge>}
+            {row.hazard && <Badge variant="neutral">{row.hazard}</Badge>}
+            {Array.isArray(row.checklist) && row.checklist.length > 0 && (
+              <Badge variant="success">{row.checklist.length} checklist items</Badge>
+            )}
+          </div>
+        </div>
+      ),
+    },
     {
       key: "body",
       label: "Guidance",
@@ -654,6 +902,7 @@ export default function CommunityPage() {
     {
       key: "actions",
       label: "Actions",
+      stickyRight: true,
       render: (_, row) => (
         <div className={styles.rowActions}>
           <Button size="small" variant="secondary" onClick={() => openTipModal(row)}>Edit</Button>
@@ -661,6 +910,58 @@ export default function CommunityPage() {
             size="small"
             variant="danger"
             onClick={() => setDeleteTarget({ kind: "tip", id: row.id, label: row.title })}
+          >
+            Delete
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  const helpColumns = [
+    { key: "title", label: "Help topic", render: (val) => <strong>{val}</strong> },
+    {
+      key: "body",
+      label: "Guide answer / steps",
+      render: (val) => <span className={styles.notesCell}>{val}</span>,
+    },
+    {
+      key: "keywords",
+      label: "Keywords",
+      render: (val) => {
+        const tags = String(val || "")
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean);
+        if (!tags.length) return <span className={styles.dateCell}>—</span>;
+        return (
+          <div className={styles.keywordList}>
+            {tags.slice(0, 5).map((tag, idx) => (
+              <span key={`${tag}-${idx}`} className={styles.keywordChip}>{tag}</span>
+            ))}
+            {tags.length > 5 && (
+              <span className={styles.keywordMore}>+{tags.length - 5}</span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: "updated_at",
+      label: "Updated",
+      render: (val) => <span className={styles.dateCell}>{formatDateTime(val)}</span>,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      stickyRight: true,
+      render: (_, row) => (
+        <div className={styles.rowActions}>
+          <Button size="small" variant="secondary" onClick={() => openHelpModal(row)}>Edit</Button>
+          <Button
+            size="small"
+            variant="danger"
+            onClick={() => setDeleteTarget({ kind: "app_help", id: row.id, label: row.title })}
           >
             Delete
           </Button>
@@ -688,6 +989,13 @@ export default function CommunityPage() {
       return (
         <Button leadingIcon={<Icon name="plus" className={styles.btnIcon} />} onClick={() => openContactModal(null)}>
           Add emergency contact
+        </Button>
+      );
+    }
+    if (activeTab === "app_help") {
+      return (
+        <Button leadingIcon={<Icon name="plus" className={styles.btnIcon} />} onClick={() => openHelpModal(null)}>
+          Add app help entry
         </Button>
       );
     }
@@ -935,6 +1243,24 @@ export default function CommunityPage() {
         </Card>
       )}
 
+      {/* TAB 5: App Help Entries (E-Sagip Guide) */}
+      {activeTab === "app_help" && (
+        <Card
+          title="App help entries (E-Sagip Guide)"
+          subtitle="Manage how-to guides and FAQ answers used by the E-Sagip Guide assistant in the mobile app"
+        >
+          {helpLoading ? (
+            <p className={styles.loadingState}>Loading app help entries…</p>
+          ) : (
+            <Table
+              columns={helpColumns}
+              rows={helpEntries}
+              emptyMessage="No app help entries added yet."
+            />
+          )}
+        </Card>
+      )}
+
       {/* MODAL: Create / Edit Community Item */}
       <Modal
         open={itemModal.open}
@@ -1012,12 +1338,34 @@ export default function CommunityPage() {
             error={centerErrors.address}
             onChange={(e) => setCenterForm((f) => ({ ...f, address: e.target.value }))}
           />
+          <div className={styles.twoCol}>
+            <Select
+              label="Center status"
+              options={CENTER_STATUS_OPTIONS}
+              value={centerForm.status}
+              onChange={(e) => setCenterForm((f) => ({ ...f, status: e.target.value }))}
+            />
+            <Input
+              label="Capacity summary (optional)"
+              placeholder="e.g. ~400 evacuees / 80 families"
+              value={centerForm.capacity_summary}
+              error={centerErrors.capacity_summary}
+              onChange={(e) => setCenterForm((f) => ({ ...f, capacity_summary: e.target.value }))}
+            />
+          </div>
+          <Input
+            label="Contact phone (optional)"
+            placeholder="e.g. (02) 8645-1098"
+            value={centerForm.phone_number}
+            error={centerErrors.phone_number}
+            onChange={(e) => setCenterForm((f) => ({ ...f, phone_number: e.target.value }))}
+          />
           <div className={styles.textareaField}>
             <label htmlFor="center-notes">Notes (optional)</label>
             <textarea
               id="center-notes"
-              rows={4}
-              placeholder="Capacity, medical desk, drinking water, accessibility notes..."
+              rows={3}
+              placeholder="Medical desk, drinking water, accessibility notes..."
               value={centerForm.notes}
               onChange={(e) => setCenterForm((f) => ({ ...f, notes: e.target.value }))}
             />
@@ -1054,13 +1402,22 @@ export default function CommunityPage() {
             error={contactErrors.name}
             onChange={(e) => setContactForm((f) => ({ ...f, name: e.target.value }))}
           />
-          <Input
-            label="Phone / Hotline number"
-            placeholder="e.g. (02) 8645-1098 or 911"
-            value={contactForm.phone_number}
-            error={contactErrors.phone_number}
-            onChange={(e) => setContactForm((f) => ({ ...f, phone_number: e.target.value }))}
-          />
+          <div className={styles.twoCol}>
+            <Input
+              label="Phone / Hotline number"
+              placeholder="e.g. (02) 8645-1098 or 911"
+              value={contactForm.phone_number}
+              error={contactErrors.phone_number}
+              onChange={(e) => setContactForm((f) => ({ ...f, phone_number: e.target.value }))}
+            />
+            <Input
+              label="Operating hours (optional)"
+              placeholder="e.g. 24/7 or 8:00 AM – 5:00 PM"
+              value={contactForm.hours}
+              error={contactErrors.hours}
+              onChange={(e) => setContactForm((f) => ({ ...f, hours: e.target.value }))}
+            />
+          </div>
           <Input
             label="Category (optional)"
             list="contact-categories"
@@ -1074,6 +1431,14 @@ export default function CommunityPage() {
               <option key={cat} value={cat} />
             ))}
           </datalist>
+          <label className={styles.checkboxRow}>
+            <input
+              type="checkbox"
+              checked={Boolean(contactForm.is_primary)}
+              onChange={(e) => setContactForm((f) => ({ ...f, is_primary: e.target.checked }))}
+            />
+            <span>Highlight as a primary emergency hotline on the mobile directory</span>
+          </label>
           <div className={styles.modalActions}>
             <Button
               variant="secondary"
@@ -1096,6 +1461,7 @@ export default function CommunityPage() {
         title={tipModal.editing ? "Edit preparedness tip" : "Add preparedness tip"}
         subtitle="Author a disaster preparedness checklist item shown on the volunteer app."
         icon={<Icon name="shield" />}
+        size="wide"
       >
         <form className={styles.modalForm} onSubmit={handleSaveTip} noValidate>
           <Input
@@ -1105,17 +1471,60 @@ export default function CommunityPage() {
             error={tipErrors.title}
             onChange={(e) => setTipForm((f) => ({ ...f, title: e.target.value }))}
           />
+          <div className={styles.twoCol}>
+            <Select
+              label="Disaster phase (optional)"
+              options={TIP_PHASE_OPTIONS}
+              value={tipForm.phase}
+              onChange={(e) => setTipForm((f) => ({ ...f, phase: e.target.value }))}
+            />
+            <Input
+              label="Hazard (optional)"
+              placeholder="e.g. Flood, Fire, Typhoon"
+              value={tipForm.hazard}
+              error={tipErrors.hazard}
+              onChange={(e) => setTipForm((f) => ({ ...f, hazard: e.target.value }))}
+            />
+          </div>
+          <div className={styles.twoCol}>
+            <Input
+              label="Badge label (optional)"
+              placeholder="e.g. Essential, Priority"
+              value={tipForm.badge}
+              error={tipErrors.badge}
+              onChange={(e) => setTipForm((f) => ({ ...f, badge: e.target.value }))}
+            />
+            <Input
+              label="Source (optional)"
+              placeholder="e.g. BDRRMC Santolan / PAGASA"
+              value={tipForm.source}
+              error={tipErrors.source}
+              onChange={(e) => setTipForm((f) => ({ ...f, source: e.target.value }))}
+            />
+          </div>
           <div className={styles.textareaField}>
-            <label htmlFor="tip-body">Guidance & checklist</label>
+            <label htmlFor="tip-body">Guidance summary</label>
             <textarea
               id="tip-body"
-              rows={5}
+              rows={4}
               placeholder="Write clear, actionable preparedness steps..."
               value={tipForm.body}
               onChange={(e) => setTipForm((f) => ({ ...f, body: e.target.value }))}
               className={tipErrors.body ? styles.invalidInput : ""}
             />
             {tipErrors.body && <span className={styles.fieldError}>{tipErrors.body}</span>}
+          </div>
+          <div className={styles.textareaField}>
+            <label htmlFor="tip-checklist">Checklist items (optional · one item per line, max 20)</label>
+            <textarea
+              id="tip-checklist"
+              rows={3}
+              placeholder={"Drinking water (3-day supply)\nFlashlight & extra batteries\nValid IDs in waterproof pouch"}
+              value={tipForm.checklistText}
+              onChange={(e) => setTipForm((f) => ({ ...f, checklistText: e.target.value }))}
+              className={tipErrors.checklist ? styles.invalidInput : ""}
+            />
+            {tipErrors.checklist && <span className={styles.fieldError}>{tipErrors.checklist}</span>}
           </div>
           <div className={styles.fieldWithHint}>
             <Input
@@ -1130,13 +1539,6 @@ export default function CommunityPage() {
               Comma-separated English or Filipino terms used by the E-Sagip Guide to match volunteer questions (max 500 characters).
             </span>
           </div>
-          <Input
-            label="Source (optional)"
-            placeholder="e.g. BDRRMC Santolan / PAGASA / PHIVOLCS"
-            value={tipForm.source}
-            error={tipErrors.source}
-            onChange={(e) => setTipForm((f) => ({ ...f, source: e.target.value }))}
-          />
           <div className={styles.modalActions}>
             <Button
               variant="secondary"
@@ -1147,6 +1549,63 @@ export default function CommunityPage() {
             </Button>
             <Button type="submit" disabled={tipSaving}>
               {tipSaving ? "Saving…" : tipModal.editing ? "Save changes" : "Add tip"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* MODAL: Add / Edit App Help Entry */}
+      <Modal
+        open={helpModal.open}
+        onClose={() => !helpSaving && setHelpModal({ open: false, editing: null })}
+        title={helpModal.editing ? "Edit app help entry" : "Add app help entry"}
+        subtitle="Maintain how-to instructions used by the E-Sagip Guide chatbot."
+        icon={<Icon name="logs" />}
+      >
+        <form className={styles.modalForm} onSubmit={handleSaveHelp} noValidate>
+          <Input
+            label="Help topic title"
+            maxLength={255}
+            placeholder="e.g. How to check in to an operation"
+            value={helpForm.title}
+            error={helpErrors.title}
+            onChange={(e) => setHelpForm((f) => ({ ...f, title: e.target.value }))}
+          />
+          <div className={styles.textareaField}>
+            <label htmlFor="help-body">Answer / step-by-step instructions</label>
+            <textarea
+              id="help-body"
+              rows={5}
+              placeholder="Write concise step-by-step instructions volunteers can follow in the mobile app..."
+              value={helpForm.body}
+              onChange={(e) => setHelpForm((f) => ({ ...f, body: e.target.value }))}
+              className={helpErrors.body ? styles.invalidInput : ""}
+            />
+            {helpErrors.body && <span className={styles.fieldError}>{helpErrors.body}</span>}
+          </div>
+          <div className={styles.fieldWithHint}>
+            <Input
+              label={`Keywords (optional · ${helpForm.keywords.length}/500)`}
+              maxLength={500}
+              placeholder="e.g. check in, code, attendance, offline"
+              value={helpForm.keywords}
+              error={helpErrors.keywords}
+              onChange={(e) => setHelpForm((f) => ({ ...f, keywords: e.target.value }))}
+            />
+            <span className={styles.fieldHint}>
+              Comma-separated English or Filipino keywords for matching app-usage questions in E-Sagip Guide.
+            </span>
+          </div>
+          <div className={styles.modalActions}>
+            <Button
+              variant="secondary"
+              onClick={() => setHelpModal({ open: false, editing: null })}
+              disabled={helpSaving}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={helpSaving}>
+              {helpSaving ? "Saving…" : helpModal.editing ? "Save changes" : "Add entry"}
             </Button>
           </div>
         </form>

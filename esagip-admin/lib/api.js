@@ -103,6 +103,15 @@ let mockCommunityItems = (mockCommunitySeed.items || []).map((item) => ({ ...ite
 let mockEvacuationCenters = (mockCommunitySeed.evacuation_centers || []).map((item) => ({ ...item }));
 let mockEmergencyContacts = (mockCommunitySeed.emergency_contacts || []).map((item) => ({ ...item }));
 let mockPreparednessTips = (mockCommunitySeed.preparedness_tips || []).map((item) => ({ ...item }));
+let mockAppHelpEntries = [
+  {
+    id: 1,
+    title: "How to check in to an operation",
+    body: "Open My Tasks, tap your active operation, and enter the 6-digit check-in code shared onsite by the BDRRMC coordinator.",
+    keywords: "check in, checkin, code, attendance, duty",
+    updated_at: "2026-12-07T09:00:00+08:00",
+  },
+];
 const mockSignupsByOp = Object.fromEntries(
   Object.entries(mockSignupsSeed).map(([opId, rows]) => [
     opId,
@@ -1811,11 +1820,23 @@ export async function getEvacuationCenters() {
   return apiRequest("/api/admin/evacuation-centers");
 }
 
-export async function createEvacuationCenter({ name, address, notes = "" }) {
+export async function createEvacuationCenter({
+  name,
+  address,
+  status = "open",
+  capacity_summary = "",
+  phone_number = "",
+  notes = "",
+}) {
+  const cleanName = String(name || "").trim();
+  const cleanAddress = String(address || "").trim();
+  const cleanStatus = ["open", "standby", "full", "closed"].includes(status) ? status : "open";
+  const cleanCapacity = String(capacity_summary || "").trim() || null;
+  const cleanPhone = String(phone_number || "").trim() || null;
+  const cleanNotes = String(notes || "").trim() || null;
+
   if (isMockMode()) {
     const errors = {};
-    const cleanName = String(name || "").trim();
-    const cleanAddress = String(address || "").trim();
     if (!cleanName) errors.name = ["Center name is required."];
     if (!cleanAddress) errors.address = ["Address is required."];
     if (Object.keys(errors).length) {
@@ -1826,7 +1847,10 @@ export async function createEvacuationCenter({ name, address, notes = "" }) {
       id: nextId,
       name: cleanName,
       address: cleanAddress,
-      notes: String(notes || "").trim() || null,
+      status: cleanStatus,
+      capacity_summary: cleanCapacity,
+      phone_number: cleanPhone,
+      notes: cleanNotes,
       updated_at: new Date().toISOString(),
     };
     mockEvacuationCenters = [created, ...mockEvacuationCenters];
@@ -1836,20 +1860,31 @@ export async function createEvacuationCenter({ name, address, notes = "" }) {
   return apiRequest("/api/admin/evacuation-centers", {
     method: "POST",
     body: {
-      name: String(name || "").trim(),
-      address: String(address || "").trim(),
-      notes: String(notes || "").trim() || null,
+      name: cleanName,
+      address: cleanAddress,
+      status: cleanStatus,
+      capacity_summary: cleanCapacity,
+      phone_number: cleanPhone,
+      notes: cleanNotes,
     },
   });
 }
 
-export async function updateEvacuationCenter(id, { name, address, notes = "" }) {
+export async function updateEvacuationCenter(
+  id,
+  { name, address, status = "open", capacity_summary = "", phone_number = "", notes = "" },
+) {
+  const cleanName = String(name || "").trim();
+  const cleanAddress = String(address || "").trim();
+  const cleanStatus = ["open", "standby", "full", "closed"].includes(status) ? status : "open";
+  const cleanCapacity = String(capacity_summary || "").trim() || null;
+  const cleanPhone = String(phone_number || "").trim() || null;
+  const cleanNotes = String(notes || "").trim() || null;
+
   if (isMockMode()) {
     const item = mockEvacuationCenters.find((row) => String(row.id) === String(id));
     if (!item) throw new ApiError("Not found.", { status: 404 });
     const errors = {};
-    const cleanName = String(name || "").trim();
-    const cleanAddress = String(address || "").trim();
     if (!cleanName) errors.name = ["Center name is required."];
     if (!cleanAddress) errors.address = ["Address is required."];
     if (Object.keys(errors).length) {
@@ -1857,7 +1892,10 @@ export async function updateEvacuationCenter(id, { name, address, notes = "" }) 
     }
     item.name = cleanName;
     item.address = cleanAddress;
-    item.notes = String(notes || "").trim() || null;
+    item.status = cleanStatus;
+    item.capacity_summary = cleanCapacity;
+    item.phone_number = cleanPhone;
+    item.notes = cleanNotes;
     item.updated_at = new Date().toISOString();
     appendMockActivityLog("content_updated", "Community", `Updated evacuation center: ${cleanName}.`);
     return { data: { ...item }, message: "Evacuation center updated." };
@@ -1865,9 +1903,12 @@ export async function updateEvacuationCenter(id, { name, address, notes = "" }) 
   return apiRequest(`/api/admin/evacuation-centers/${id}`, {
     method: "PUT",
     body: {
-      name: String(name || "").trim(),
-      address: String(address || "").trim(),
-      notes: String(notes || "").trim() || null,
+      name: cleanName,
+      address: cleanAddress,
+      status: cleanStatus,
+      capacity_summary: cleanCapacity,
+      phone_number: cleanPhone,
+      notes: cleanNotes,
     },
   });
 }
@@ -1891,11 +1932,21 @@ export async function getEmergencyContacts() {
   return apiRequest("/api/admin/emergency-contacts");
 }
 
-export async function createEmergencyContact({ name, phone_number, category = "" }) {
+export async function createEmergencyContact({
+  name,
+  phone_number,
+  category = "",
+  hours = "",
+  is_primary = false,
+}) {
+  const cleanName = String(name || "").trim();
+  const cleanPhone = String(phone_number || "").trim();
+  const cleanCategory = String(category || "").trim() || null;
+  const cleanHours = String(hours || "").trim() || null;
+  const primaryFlag = Boolean(is_primary);
+
   if (isMockMode()) {
     const errors = {};
-    const cleanName = String(name || "").trim();
-    const cleanPhone = String(phone_number || "").trim();
     if (!cleanName) errors.name = ["Contact name is required."];
     if (!cleanPhone) errors.phone_number = ["Phone number is required."];
     if (Object.keys(errors).length) {
@@ -1906,7 +1957,9 @@ export async function createEmergencyContact({ name, phone_number, category = ""
       id: nextId,
       name: cleanName,
       phone_number: cleanPhone,
-      category: String(category || "").trim() || null,
+      category: cleanCategory,
+      hours: cleanHours,
+      is_primary: primaryFlag,
       updated_at: new Date().toISOString(),
     };
     mockEmergencyContacts = [created, ...mockEmergencyContacts];
@@ -1916,20 +1969,29 @@ export async function createEmergencyContact({ name, phone_number, category = ""
   return apiRequest("/api/admin/emergency-contacts", {
     method: "POST",
     body: {
-      name: String(name || "").trim(),
-      phone_number: String(phone_number || "").trim(),
-      category: String(category || "").trim() || null,
+      name: cleanName,
+      phone_number: cleanPhone,
+      category: cleanCategory,
+      hours: cleanHours,
+      is_primary: primaryFlag,
     },
   });
 }
 
-export async function updateEmergencyContact(id, { name, phone_number, category = "" }) {
+export async function updateEmergencyContact(
+  id,
+  { name, phone_number, category = "", hours = "", is_primary = false },
+) {
+  const cleanName = String(name || "").trim();
+  const cleanPhone = String(phone_number || "").trim();
+  const cleanCategory = String(category || "").trim() || null;
+  const cleanHours = String(hours || "").trim() || null;
+  const primaryFlag = Boolean(is_primary);
+
   if (isMockMode()) {
     const item = mockEmergencyContacts.find((row) => String(row.id) === String(id));
     if (!item) throw new ApiError("Not found.", { status: 404 });
     const errors = {};
-    const cleanName = String(name || "").trim();
-    const cleanPhone = String(phone_number || "").trim();
     if (!cleanName) errors.name = ["Contact name is required."];
     if (!cleanPhone) errors.phone_number = ["Phone number is required."];
     if (Object.keys(errors).length) {
@@ -1937,7 +1999,9 @@ export async function updateEmergencyContact(id, { name, phone_number, category 
     }
     item.name = cleanName;
     item.phone_number = cleanPhone;
-    item.category = String(category || "").trim() || null;
+    item.category = cleanCategory;
+    item.hours = cleanHours;
+    item.is_primary = primaryFlag;
     item.updated_at = new Date().toISOString();
     appendMockActivityLog("content_updated", "Community", `Updated emergency contact: ${cleanName}.`);
     return { data: { ...item }, message: "Emergency contact updated." };
@@ -1945,9 +2009,11 @@ export async function updateEmergencyContact(id, { name, phone_number, category 
   return apiRequest(`/api/admin/emergency-contacts/${id}`, {
     method: "PUT",
     body: {
-      name: String(name || "").trim(),
-      phone_number: String(phone_number || "").trim(),
-      category: String(category || "").trim() || null,
+      name: cleanName,
+      phone_number: cleanPhone,
+      category: cleanCategory,
+      hours: cleanHours,
+      is_primary: primaryFlag,
     },
   });
 }
@@ -1971,10 +2037,34 @@ export async function getPreparednessTips() {
   return apiRequest("/api/admin/preparedness-tips");
 }
 
-export async function createPreparednessTip({ title, body, keywords = "", source = "" }) {
+function normalizeChecklist(checklist) {
+  const rawList = Array.isArray(checklist)
+    ? checklist
+    : String(checklist || "")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+  const cleaned = rawList.map((line) => String(line || "").trim()).filter(Boolean).slice(0, 20);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+export async function createPreparednessTip({
+  title,
+  body,
+  keywords = "",
+  badge = "",
+  phase = "",
+  hazard = "",
+  checklist = [],
+  source = "",
+}) {
   const cleanTitle = String(title || "").trim();
   const cleanBody = String(body || "").trim();
   const cleanKeywords = String(keywords || "").trim();
+  const cleanBadge = String(badge || "").trim() || null;
+  const cleanPhase = ["before", "during", "after"].includes(phase) ? phase : null;
+  const cleanHazard = String(hazard || "").trim() || null;
+  const cleanChecklist = normalizeChecklist(checklist);
   const cleanSource = String(source || "").trim();
 
   if (isMockMode()) {
@@ -1991,6 +2081,10 @@ export async function createPreparednessTip({ title, body, keywords = "", source
       title: cleanTitle,
       body: cleanBody,
       keywords: cleanKeywords || null,
+      badge: cleanBadge,
+      phase: cleanPhase,
+      hazard: cleanHazard,
+      checklist: cleanChecklist || [],
       source: cleanSource || null,
       updated_at: new Date().toISOString(),
     };
@@ -2004,15 +2098,26 @@ export async function createPreparednessTip({ title, body, keywords = "", source
       title: cleanTitle,
       body: cleanBody,
       keywords: cleanKeywords || null,
+      badge: cleanBadge,
+      phase: cleanPhase,
+      hazard: cleanHazard,
+      checklist: cleanChecklist,
       source: cleanSource || null,
     },
   });
 }
 
-export async function updatePreparednessTip(id, { title, body, keywords = "", source = "" }) {
+export async function updatePreparednessTip(
+  id,
+  { title, body, keywords = "", badge = "", phase = "", hazard = "", checklist = [], source = "" },
+) {
   const cleanTitle = String(title || "").trim();
   const cleanBody = String(body || "").trim();
   const cleanKeywords = String(keywords || "").trim();
+  const cleanBadge = String(badge || "").trim() || null;
+  const cleanPhase = ["before", "during", "after"].includes(phase) ? phase : null;
+  const cleanHazard = String(hazard || "").trim() || null;
+  const cleanChecklist = normalizeChecklist(checklist);
   const cleanSource = String(source || "").trim();
 
   if (isMockMode()) {
@@ -2028,6 +2133,10 @@ export async function updatePreparednessTip(id, { title, body, keywords = "", so
     item.title = cleanTitle;
     item.body = cleanBody;
     item.keywords = cleanKeywords || null;
+    item.badge = cleanBadge;
+    item.phase = cleanPhase;
+    item.hazard = cleanHazard;
+    item.checklist = cleanChecklist || [];
     item.source = cleanSource || null;
     item.updated_at = new Date().toISOString();
     appendMockActivityLog("content_updated", "Community", `Updated preparedness tip: ${cleanTitle}.`);
@@ -2039,6 +2148,10 @@ export async function updatePreparednessTip(id, { title, body, keywords = "", so
       title: cleanTitle,
       body: cleanBody,
       keywords: cleanKeywords || null,
+      badge: cleanBadge,
+      phase: cleanPhase,
+      hazard: cleanHazard,
+      checklist: cleanChecklist,
       source: cleanSource || null,
     },
   });
@@ -2053,4 +2166,90 @@ export async function deletePreparednessTip(id) {
     return { data: { id: removed.id }, message: "Preparedness tip deleted." };
   }
   return apiRequest(`/api/admin/preparedness-tips/${id}`, { method: "DELETE" });
+}
+
+// App Help Entries CRUD (E-Sagip Guide Knowledge Base)
+export async function getAppHelpEntries() {
+  if (isMockMode()) {
+    return { data: mockAppHelpEntries.map((row) => ({ ...row })), message: "OK" };
+  }
+  return apiRequest("/api/admin/app-help-entries");
+}
+
+export async function createAppHelpEntry({ title, body, keywords = "" }) {
+  const cleanTitle = String(title || "").trim();
+  const cleanBody = String(body || "").trim();
+  const cleanKeywords = String(keywords || "").trim();
+
+  if (isMockMode()) {
+    const errors = {};
+    if (!cleanTitle) errors.title = ["Title is required."];
+    if (!cleanBody) errors.body = ["Help instructions are required."];
+    if (cleanKeywords.length > 500) errors.keywords = ["Keywords must not exceed 500 characters."];
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+    const nextId = mockAppHelpEntries.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+    const created = {
+      id: nextId,
+      title: cleanTitle,
+      body: cleanBody,
+      keywords: cleanKeywords || null,
+      updated_at: new Date().toISOString(),
+    };
+    mockAppHelpEntries = [created, ...mockAppHelpEntries];
+    appendMockActivityLog("community_created", "Community", `Added app help entry: ${cleanTitle}.`);
+    return { data: { ...created }, message: "App help entry added." };
+  }
+  return apiRequest("/api/admin/app-help-entries", {
+    method: "POST",
+    body: {
+      title: cleanTitle,
+      body: cleanBody,
+      keywords: cleanKeywords || null,
+    },
+  });
+}
+
+export async function updateAppHelpEntry(id, { title, body, keywords = "" }) {
+  const cleanTitle = String(title || "").trim();
+  const cleanBody = String(body || "").trim();
+  const cleanKeywords = String(keywords || "").trim();
+
+  if (isMockMode()) {
+    const item = mockAppHelpEntries.find((row) => String(row.id) === String(id));
+    if (!item) throw new ApiError("Not found.", { status: 404 });
+    const errors = {};
+    if (!cleanTitle) errors.title = ["Title is required."];
+    if (!cleanBody) errors.body = ["Help instructions are required."];
+    if (cleanKeywords.length > 500) errors.keywords = ["Keywords must not exceed 500 characters."];
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+    item.title = cleanTitle;
+    item.body = cleanBody;
+    item.keywords = cleanKeywords || null;
+    item.updated_at = new Date().toISOString();
+    appendMockActivityLog("content_updated", "Community", `Updated app help entry: ${cleanTitle}.`);
+    return { data: { ...item }, message: "App help entry updated." };
+  }
+  return apiRequest(`/api/admin/app-help-entries/${id}`, {
+    method: "PUT",
+    body: {
+      title: cleanTitle,
+      body: cleanBody,
+      keywords: cleanKeywords || null,
+    },
+  });
+}
+
+export async function deleteAppHelpEntry(id) {
+  if (isMockMode()) {
+    const idx = mockAppHelpEntries.findIndex((row) => String(row.id) === String(id));
+    if (idx === -1) throw new ApiError("Not found.", { status: 404 });
+    const [removed] = mockAppHelpEntries.splice(idx, 1);
+    appendMockActivityLog("content_deleted", "Community", `Deleted app help entry: ${removed.title}.`);
+    return { data: { id: removed.id }, message: "App help entry deleted." };
+  }
+  return apiRequest(`/api/admin/app-help-entries/${id}`, { method: "DELETE" });
 }

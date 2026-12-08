@@ -39,7 +39,7 @@
 }
 
 .table tbody tr:hover td {
-  background: #fbfcfe;
+  background: var(--color-row-hover);
 }
 
 .wrapCell {
@@ -65,7 +65,7 @@
 }
 
 .table tbody tr:hover .stickyRightCell {
-  background: #fbfcfe;
+  background: var(--color-row-hover);
 }
 
 .empty {

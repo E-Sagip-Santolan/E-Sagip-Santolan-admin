@@ -27,6 +27,12 @@
   font-size: var(--font-size-sm);
 }
 
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .btnIcon {
   width: 15px;
   height: 15px;
@@ -318,9 +324,9 @@
 }
 
 .tabActive {
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-primary);
-  box-shadow: 0 1px 4px rgb(15 23 42 / 8%);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 12%);
 }
 
 .filters {
@@ -742,13 +748,48 @@
 
 .signupModal {
   display: grid;
-  gap: 14px;
+  gap: 12px;
+}
+
+.signupSummaryBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+}
+
+.signupCountMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
 .signupFilters {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+
+.volunteerDetails {
+  min-width: 0;
+}
+
+.signupTimestamp {
+  margin-top: 2px;
+  color: var(--color-text-muted);
+}
+
+.signupSkillsCell {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
 }
 
 .volunteerCell {

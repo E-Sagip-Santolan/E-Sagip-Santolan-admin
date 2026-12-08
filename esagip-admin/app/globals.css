@@ -1,26 +1,28 @@
 :root {
   color-scheme: light;
-  --color-page: #f7f9fc;
+  --color-page: #f5f7fb;
   --color-surface: #ffffff;
-  --color-surface-subtle: #f5f8fc;
-  --color-text: #1c2638;
-  --color-text-secondary: #657795;
-  --color-text-muted: #93a2b9;
-  --color-border: #e7edf5;
-  --color-primary: #3478f6;
-  --color-primary-hover: #2464df;
+  --color-surface-subtle: #f1f5f9;
+  --color-header-bg: rgb(255 255 255 / 95%);
+  --color-row-hover: #f8fafc;
+  --color-text: #0f172a;
+  --color-text-secondary: #334155;
+  --color-text-muted: #475569;
+  --color-border: #dce3ee;
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
   --color-primary-soft: #eaf2ff;
   --color-navy: #183567;
-  --color-success: #20b66b;
+  --color-success: #15803d;
   --color-success-soft: #eaf9f0;
-  --color-warning: #ee8b39;
+  --color-warning: #c2410c;
   --color-warning-soft: #fff4e8;
-  --color-danger: #e35d68;
+  --color-danger: #dc2626;
   --color-danger-soft: #fff0f1;
   --font-sans: Inter, "Segoe UI", Arial, sans-serif;
-  --font-size-xs: 0.6875rem;
-  --font-size-sm: 0.8125rem;
-  --font-size-base: 0.875rem;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.875rem;
+  --font-size-base: 0.9375rem;
   --font-size-lg: 1.125rem;
   --font-size-xl: 1.5rem;
   --font-size-2xl: 1.875rem;
@@ -28,8 +30,44 @@
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-pill: 999px;
-  --shadow-card: 0 3px 14px rgb(25 53 103 / 5%);
-  --sidebar-width: 220px;
+  --shadow-card: 0 3px 14px rgb(15 23 42 / 6%);
+  --sidebar-width: 224px;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-page: #0b1120;
+  --color-surface: #111827;
+  --color-surface-subtle: #1e293b;
+  --color-header-bg: rgb(17 24 39 / 94%);
+  --color-row-hover: #1a2438;
+  --color-text: #f8fafc;
+  --color-text-secondary: #e2e8f0;
+  --color-text-muted: #cbd5e1;
+  --color-border: #2b3952;
+  --color-primary: #60a5fa;
+  --color-primary-hover: #3b82f6;
+  --color-primary-soft: rgb(59 130 246 / 20%);
+  --color-navy: #1e3a8a;
+  --color-success: #4ade80;
+  --color-success-soft: rgb(34 197 94 / 18%);
+  --color-warning: #fbbf24;
+  --color-warning-soft: rgb(245 158 11 / 20%);
+  --color-danger: #f87171;
+  --color-danger-soft: rgb(239 68 68 / 20%);
+  --shadow-card: 0 4px 18px rgb(0 0 0 / 38%);
+}
+
+html[data-font-scale="normal"] {
+  font-size: 100%;
+}
+
+html[data-font-scale="large"] {
+  font-size: 112.5%;
+}
+
+html[data-font-scale="xlarge"] {
+  font-size: 125%;
 }
 
 * {

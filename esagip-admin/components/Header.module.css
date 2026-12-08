@@ -9,7 +9,7 @@
   gap: 20px;
   padding: 12px 30px;
   border-bottom: 1px solid var(--color-border);
-  background: rgb(255 255 255 / 94%);
+  background: var(--color-header-bg);
   backdrop-filter: blur(12px);
 }
 
@@ -37,6 +37,71 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.a11yGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fontToggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+}
+
+.fontBtn {
+  min-width: 28px;
+  height: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 700;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.fontBtn:hover:not(.fontBtnActive) {
+  color: var(--color-text);
+}
+
+.fontBtnActive {
+  background: var(--color-surface);
+  color: var(--color-primary);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 12%);
+}
+
+.themeBtn {
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.themeBtn:hover {
+  background: var(--color-surface-subtle);
+}
+
+.themeBtn svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
 }
 
 .profileBtn {
@@ -97,8 +162,8 @@
   padding: 6px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: #fff;
-  box-shadow: 0 12px 28px rgb(15 23 42 / 12%);
+  background: var(--color-surface);
+  box-shadow: 0 12px 28px rgb(15 23 42 / 18%);
 }
 
 .menuHeader {
@@ -143,11 +208,11 @@
 }
 
 .menuDanger {
-  color: #dc2626;
+  color: var(--color-danger);
 }
 
 .menuDanger:hover {
-  background: #fef2f2;
+  background: var(--color-danger-soft);
 }
 
 .menuDivider {
@@ -215,7 +280,8 @@
     gap: 6px;
   }
 
-  .profileText {
+  .profileText,
+  .themeLabel {
     display: none;
   }
 }

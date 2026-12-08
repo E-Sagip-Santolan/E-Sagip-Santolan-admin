@@ -1012,7 +1012,7 @@ export function PostAdvisoryQuickModal({ open, onClose, onSuccess }) {
         {errors.type && <span className={styles.fieldError}>{errors.type}</span>}
 
         <Input
-          label="Title"
+          label={`Title (${form.title.length}/150)`}
           maxLength={150}
           placeholder="e.g. Orange Rainfall Warning"
           value={form.title}

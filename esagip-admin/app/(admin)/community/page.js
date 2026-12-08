@@ -1279,7 +1279,7 @@ export default function CommunityPage() {
           {itemErrors.type && <span className={styles.fieldError}>{itemErrors.type}</span>}
 
           <Input
-            label="Title"
+            label={`Title (${itemForm.title.length}/150)`}
             maxLength={150}
             placeholder="e.g. Orange Rainfall Warning"
             value={itemForm.title}

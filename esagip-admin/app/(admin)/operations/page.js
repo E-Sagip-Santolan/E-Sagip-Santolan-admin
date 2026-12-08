@@ -167,6 +167,21 @@ export default function OperationsPage() {
     };
   }, []);
 
+  // Keep operation sign-up counts fresh when the admin returns to this tab
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    let lastFocusRefresh = 0;
+    function handleWindowFocus() {
+      const now = Date.now();
+      if (now - lastFocusRefresh < 5000) return;
+      lastFocusRefresh = now;
+      invalidateCache("operations");
+      setReloadTick((t) => t + 1);
+    }
+    window.addEventListener("focus", handleWindowFocus);
+    return () => window.removeEventListener("focus", handleWindowFocus);
+  }, []);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       if (search !== debouncedSearch) {
@@ -450,22 +465,61 @@ export default function OperationsPage() {
     }
   }
 
-  async function openSignupsModal(op) {
-    setSignupOp(op);
-    setSignups([]);
+  function syncOperationSignupCount(operationId, liveCount) {
+    const safeCount = Math.max(0, Number(liveCount) || 0);
+    setOperations((prev) =>
+      prev.map((item) => {
+        if (String(item.id) !== String(operationId)) return item;
+        const slots = Number(item.volunteer_slots) || 0;
+        const remaining = Math.max(slots - safeCount, 0);
+        return {
+          ...item,
+          signed_up_count: safeCount,
+          remaining_slots: remaining,
+          is_full: slots > 0 && remaining === 0,
+        };
+      }),
+    );
+    setSignupOp((prev) => {
+      if (!prev || String(prev.id) !== String(operationId)) return prev;
+      const slots = Number(prev.volunteer_slots) || 0;
+      const remaining = Math.max(slots - safeCount, 0);
+      return {
+        ...prev,
+        signed_up_count: safeCount,
+        remaining_slots: remaining,
+        is_full: slots > 0 && remaining === 0,
+      };
+    });
+  }
+
+  async function loadSignupsForOperation(op) {
+    if (!op) return;
     setSignupsError("");
-    setSignupSkillFilter("");
-    setSignupAvailFilter("");
-    setSignupAreaFilter("");
     setSignupsLoading(true);
     try {
       const res = await getSignups(op.id, { per_page: 50 });
-      setSignups(Array.isArray(res?.data) ? res.data : []);
+      const rows = Array.isArray(res?.data) ? res.data : [];
+      const liveTotal = typeof res?.meta?.total === "number" ? res.meta.total : rows.length;
+      setSignups(rows);
+      syncOperationSignupCount(op.id, liveTotal);
+      if (liveTotal !== (op.signed_up_count ?? 0)) {
+        invalidateCache("operations");
+      }
     } catch (err) {
       setSignupsError(err instanceof Error ? err.message : "Failed to load sign-up list.");
     } finally {
       setSignupsLoading(false);
     }
+  }
+
+  async function openSignupsModal(op) {
+    setSignupOp(op);
+    setSignups([]);
+    setSignupSkillFilter("");
+    setSignupAvailFilter("");
+    setSignupAreaFilter("");
+    await loadSignupsForOperation(op);
   }
 
   async function handleRemoveVolunteer(userId) {
@@ -475,17 +529,10 @@ export default function OperationsPage() {
     try {
       await removeSignup(signupOp.id, userId);
       invalidateCache("operations");
+      const nextCount = Math.max(0, (signupOp.signed_up_count ?? signups.length) - 1);
       setSignups((prev) => prev.filter((item) => item.user_id !== userId));
+      syncOperationSignupCount(signupOp.id, nextCount);
       showToast({ message: "Volunteer removed from operation.", variant: "info" });
-      setSignupOp((prev) =>
-        prev
-          ? {
-              ...prev,
-              signed_up_count: Math.max(0, (prev.signed_up_count || 1) - 1),
-              remaining_slots: (prev.remaining_slots || 0) + 1,
-            }
-          : prev,
-      );
       setReloadTick((t) => t + 1);
     } catch (err) {
       setSignupsError(err instanceof Error ? err.message : "Unable to remove volunteer.");
@@ -516,44 +563,30 @@ export default function OperationsPage() {
     return true;
   });
 
+  const hasSignupFilters = Boolean(signupAreaFilter.trim() || signupSkillFilter || signupAvailFilter);
+
   const signupColumns = [
     {
       key: "name",
       label: "VOLUNTEER",
+      wrap: true,
       render: (_, row) => (
         <div className={styles.volunteerCell}>
           <span className={styles.avatar}>{getInitials(row.name)}</span>
-          <div>
+          <div className={styles.volunteerDetails}>
             <strong>{row.name}</strong>
             <small>{row.email}</small>
+            {row.acknowledged_at && (
+              <small className={styles.signupTimestamp}>Joined {formatDateTime(row.acknowledged_at)}</small>
+            )}
           </div>
         </div>
       ),
     },
     {
-      key: "skills",
-      label: "SKILLS",
-      render: (list) =>
-        Array.isArray(list) && list.length ? (
-          <div className={styles.skillList}>
-            {list.slice(0, 2).map((s) => (
-              <span key={s.id || s.name} className={styles.skillChip}>{s.name}</span>
-            ))}
-            {list.length > 2 && <span className={styles.skillChip}>+{list.length - 2}</span>}
-          </div>
-        ) : (
-          <span className={styles.mutedText}>—</span>
-        ),
-    },
-    {
-      key: "availability",
-      label: "AVAILABILITY",
-      render: (val) =>
-        val ? <Badge variant="neutral">{formatAvailability(val)}</Badge> : <span className={styles.mutedText}>—</span>,
-    },
-    {
       key: "contact_number",
       label: "CONTACT & AREA",
+      wrap: true,
       render: (_, row) => (
         <div className={styles.contactCell}>
           <strong>{row.contact_number || "—"}</strong>
@@ -562,22 +595,31 @@ export default function OperationsPage() {
       ),
     },
     {
-      key: "acknowledged_at",
-      label: "SIGNED UP",
-      render: (val, row) => (
-        <div className={styles.contactCell}>
-          <span>{formatDateTime(val)}</span>
-          {row.reminder_version && <small>Safety v{row.reminder_version} ack</small>}
+      key: "skills",
+      label: "SKILLS & STATUS",
+      wrap: true,
+      render: (list, row) => (
+        <div className={styles.signupSkillsCell}>
+          {row.availability && <Badge variant="neutral">{formatAvailability(row.availability)}</Badge>}
+          {Array.isArray(list) && list.length > 0 && (
+            <div className={styles.skillList}>
+              {list.slice(0, 2).map((s) => (
+                <span key={s.id || s.name} className={styles.skillChip}>{s.name}</span>
+              ))}
+              {list.length > 2 && <span className={styles.skillChip}>+{list.length - 2}</span>}
+            </div>
+          )}
         </div>
       ),
     },
     {
       key: "actions",
       label: "ACTION",
+      stickyRight: true,
       render: (_, row) => (
         <Button
           size="small"
-          variant="secondary"
+          variant="danger"
           loading={removingUserId === row.user_id}
           onClick={() => handleRemoveVolunteer(row.user_id)}
         >
@@ -602,12 +644,26 @@ export default function OperationsPage() {
           <h1>Disaster operations</h1>
           <p>Create, edit, monitor sign-ups, and complete or cancel Barangay Santolan response operations.</p>
         </div>
-        <Button
-          leadingIcon={<Icon name="plus" className={styles.btnIcon} />}
-          onClick={openCreateModal}
-        >
-          Create operation
-        </Button>
+        <div className={styles.headerActions}>
+          <Button
+            variant="secondary"
+            size="small"
+            disabled={loading}
+            onClick={() => {
+              invalidateCache("operations");
+              setLoading(true);
+              setReloadTick((t) => t + 1);
+            }}
+          >
+            {loading ? "Refreshing…" : "Refresh"}
+          </Button>
+          <Button
+            leadingIcon={<Icon name="plus" className={styles.btnIcon} />}
+            onClick={openCreateModal}
+          >
+            Create operation
+          </Button>
+        </div>
       </div>
 
       {createdCodeBanner && (
@@ -1248,7 +1304,7 @@ export default function OperationsPage() {
         title={signupOp ? `Sign-up list · ${signupOp.title}` : "Sign-up list"}
         subtitle={
           signupOp
-            ? `${signupOp.location} · ${signupOp.signed_up_count ?? signups.length} / ${signupOp.volunteer_slots} volunteers signed up`
+            ? `${signupOp.location} · ${signupOp.signed_up_count ?? signups.length} of ${signupOp.volunteer_slots} slots filled`
             : ""
         }
         icon={<Icon name="users" />}
@@ -1256,11 +1312,32 @@ export default function OperationsPage() {
       >
         {signupOp && (
           <div className={styles.signupModal}>
+            <div className={styles.signupSummaryBar}>
+              <div className={styles.signupCountMeta}>
+                <Badge variant={signupOp.is_full ? "danger" : "primary"}>
+                  {signupOp.signed_up_count ?? signups.length} / {signupOp.volunteer_slots} signed up
+                </Badge>
+                <span className={styles.mutedText}>
+                  {signupOp.remaining_slots === 0
+                    ? "Slot limit reached"
+                    : `${signupOp.remaining_slots ?? Math.max((signupOp.volunteer_slots || 0) - signups.length, 0)} slots left`}
+                </span>
+              </div>
+              <Button
+                size="small"
+                variant="secondary"
+                loading={signupsLoading}
+                onClick={() => loadSignupsForOperation(signupOp)}
+              >
+                {signupsLoading ? "Refreshing…" : "Refresh list"}
+              </Button>
+            </div>
+
             <div className={styles.signupFilters}>
               <input
                 type="search"
                 className={styles.filterInput}
-                placeholder="Filter by name, contact, or area…"
+                placeholder="Search name, contact, or area…"
                 aria-label="Filter signed-up volunteers by name, contact, or area"
                 value={signupAreaFilter}
                 onChange={(event) => setSignupAreaFilter(event.target.value)}
@@ -1277,6 +1354,19 @@ export default function OperationsPage() {
                 value={signupAvailFilter}
                 onChange={(event) => setSignupAvailFilter(event.target.value)}
               />
+              {hasSignupFilters && (
+                <Button
+                  size="small"
+                  variant="ghost"
+                  onClick={() => {
+                    setSignupAreaFilter("");
+                    setSignupSkillFilter("");
+                    setSignupAvailFilter("");
+                  }}
+                >
+                  Clear
+                </Button>
+              )}
             </div>
 
             {signupsError && (
@@ -1288,6 +1378,7 @@ export default function OperationsPage() {
             <Table
               columns={signupColumns}
               rows={filteredSignups}
+              loading={signupsLoading && signups.length > 0}
               emptyMessage={
                 signupsLoading
                   ? "Loading signed-up volunteers…"

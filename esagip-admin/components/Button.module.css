@@ -62,12 +62,12 @@
 
 .secondary {
   border-color: var(--color-border);
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-text);
 }
 
 .secondary:hover:not(:disabled) {
-  border-color: #cbd5e1;
+  border-color: var(--color-text-muted);
   background: var(--color-surface-subtle);
 }
 
@@ -92,14 +92,14 @@
 }
 
 .danger {
-  border-color: #fecaca;
-  background: #fff5f5;
-  color: #dc2626;
+  border-color: rgb(220 38 38 / 32%);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
 }
 
 .danger:hover:not(:disabled) {
-  border-color: #fca5a5;
-  background: #fee2e2;
+  border-color: var(--color-danger);
+  background: rgb(220 38 38 / 18%);
 }
 
 .small {

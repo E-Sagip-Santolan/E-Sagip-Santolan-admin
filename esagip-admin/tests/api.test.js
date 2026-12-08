@@ -309,3 +309,62 @@ test("Backend contract alignment: rejectVolunteer handles string/object safely, 
     "Volunteers page should format backend default admin_archived reason cleanly",
   );
 });
+
+test("Pre-defense fixes: Dark mode, font size scaling, WCAG high-contrast text, confirm logout modal, and live sign-up count sync", () => {
+  const globalsCss = fs.readFileSync(path.join(__dirname, "..", "app", "globals.css"), "utf8");
+  assert.ok(globalsCss.includes('html[data-theme="dark"]'), "globals.css must define dark theme tokens");
+  assert.ok(globalsCss.includes('html[data-font-scale="large"]'), "globals.css must define large font scaling");
+  assert.ok(globalsCss.includes('html[data-font-scale="xlarge"]'), "globals.css must define extra-large font scaling");
+  assert.ok(!globalsCss.includes("#93a2b9"), "Light grey #93a2b9 text token should be replaced with high-contrast slate");
+
+  const headerSource = fs.readFileSync(path.join(__dirname, "..", "components", "Header.js"), "utf8");
+  assert.ok(headerSource.includes("Sign out of E-Sagip?"), "Header must show confirm logout modal before signing out");
+  assert.ok(headerSource.includes("toggleTheme"), "Header must provide dark mode toggle");
+  assert.ok(headerSource.includes("setFontScale"), "Header must provide font size switcher");
+
+  const opsSource = fs.readFileSync(
+    path.join(__dirname, "..", "app", "(admin)", "operations", "page.js"),
+    "utf8",
+  );
+  assert.ok(
+    opsSource.includes("function syncOperationSignupCount"),
+    "Operations page must sync live sign-up counts back to operation cards when opening/refreshing sign-up list",
+  );
+  assert.ok(
+    opsSource.includes("Refresh list"),
+    "Sign-up list modal should include a live Refresh list button",
+  );
+});
+
+test("Defense discrepancies: Community page supports /api/admin/app-help-entries CRUD and mobile directory metadata fields", () => {
+  const apiSource = fs.readFileSync(path.join(__dirname, "..", "lib", "api.js"), "utf8");
+  for (const symbol of [
+    "export async function getAppHelpEntries",
+    "export async function createAppHelpEntry",
+    "export async function updateAppHelpEntry",
+    "export async function deleteAppHelpEntry",
+    "/api/admin/app-help-entries",
+    "capacity_summary",
+    "is_primary",
+    "checklist",
+  ]) {
+    assert.ok(apiSource.includes(symbol), `Missing ${symbol} in lib/api.js`);
+  }
+
+  const communitySource = fs.readFileSync(
+    path.join(__dirname, "..", "app", "(admin)", "community", "page.js"),
+    "utf8",
+  );
+  for (const field of [
+    "App help (Guide)",
+    "capacity_summary",
+    "phone_number",
+    "is_primary",
+    "checklistText",
+    "hazard",
+    "phase",
+    "badge",
+  ]) {
+    assert.ok(communitySource.includes(field), `Missing ${field} in community/page.js`);
+  }
+});

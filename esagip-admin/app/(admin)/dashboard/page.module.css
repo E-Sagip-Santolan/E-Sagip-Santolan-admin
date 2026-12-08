@@ -154,8 +154,8 @@
 }
 
 .advisory {
-  border-color: #fecaca;
-  background: #fff5f5;
+  border-color: var(--color-danger-banner-border);
+  background: var(--color-danger-banner-bg);
 }
 
 .advisoryRow {
@@ -189,7 +189,7 @@
 }
 
 .advisoryLink {
-  color: #b91c1c;
+  color: var(--color-danger-banner-text);
   font-size: var(--font-size-xs);
   font-weight: 700;
   white-space: nowrap;
@@ -226,15 +226,15 @@
 }
 
 .feedbackSuccess {
-  border-color: #bbf7d0;
-  background: var(--color-success-soft);
-  color: #15803d;
+  border-color: var(--color-success-banner-border);
+  background: var(--color-success-banner-bg);
+  color: var(--color-success-banner-text);
 }
 
 .feedbackError {
-  border-color: #fecaca;
-  background: var(--color-danger-soft);
-  color: #b91c1c;
+  border-color: var(--color-danger-banner-border);
+  background: var(--color-danger-banner-bg);
+  color: var(--color-danger-banner-text);
 }
 
 .emptyState {
@@ -420,8 +420,8 @@
   height: 34px;
   place-items: center;
   border-radius: var(--radius-sm);
-  background: #e4efff;
-  color: #356fd8;
+  background: var(--color-avatar-bg);
+  color: var(--color-avatar-text);
   font-size: var(--font-size-xs);
   font-weight: 700;
 }

@@ -16,7 +16,7 @@
   padding: 12px 14px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: #fff;
+  background: var(--color-surface);
   box-shadow: 0 12px 30px rgb(15 23 42 / 14%), 0 2px 6px rgb(15 23 42 / 6%);
   color: var(--color-text);
   pointer-events: auto;
@@ -42,9 +42,9 @@
 }
 
 .success {
-  border-color: #bbf7d0;
-  background: #f0fdf4;
-  color: #14532d;
+  border-color: var(--color-success-banner-border);
+  background: var(--color-surface);
+  color: var(--color-success-banner-text);
 }
 
 .success .dot {
@@ -52,9 +52,9 @@
 }
 
 .info {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #1e3a8a;
+  border-color: var(--color-info-border);
+  background: var(--color-surface);
+  color: var(--color-primary);
 }
 
 .info .dot {
@@ -62,9 +62,9 @@
 }
 
 .warning {
-  border-color: #fde68a;
-  background: #fffbeb;
-  color: #78350f;
+  border-color: var(--color-warning-banner-border);
+  background: var(--color-surface);
+  color: var(--color-warning-banner-text);
 }
 
 .warning .dot {
@@ -72,9 +72,9 @@
 }
 
 .error {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: #991b1b;
+  border-color: var(--color-danger-banner-border);
+  background: var(--color-surface);
+  color: var(--color-danger-banner-text);
 }
 
 .error .dot {

@@ -478,3 +478,74 @@ test("Day 1 operation controls, Leaflet dependency, and audit guardrails", async
   const quickSource = fs.readFileSync(path.join(__dirname, "..", "components", "DashboardQuickModals.js"), "utf8");
   assert.ok(quickSource.includes("OperationFormFields"));
 });
+
+test("Day 2-4 upgrades: MCDA ranking, QR verify, readiness analytics, hazard triage, map, notifications, and team chat wiring", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const config = await import("../lib/operationsConfig.js");
+
+  // 1. MCDA TOPSIS weighted ranking & skill-gap detection
+  const mcdaOp = {
+    id: 99,
+    zone_code: "zone_2_tawiran",
+    skills: [
+      { id: 1, name: "Basic First Aid / CPR" },
+      { id: 99, name: "Underwater Search" },
+    ],
+  };
+  const { volunteers: ranked, skill_gaps: skillGaps } = config.rankVolunteersMcda(mcdaOp, volunteers, []);
+  assert.equal(ranked.length, 3, "Only approved active volunteers should be ranked");
+  assert.ok(ranked[0].match_score >= ranked[1].match_score);
+  assert.equal(typeof ranked[0].breakdown.skill_match, "number");
+  assert.equal(typeof ranked[0].breakdown.proximity, "number");
+  assert.ok(skillGaps.includes("Underwater Search"), "Uncovered required skill must appear in skill_gaps");
+
+  // 2. Day 2-4 API helpers + fallback contract verification
+  const apiSource = fs.readFileSync(path.join(__dirname, "..", "lib", "api.js"), "utf8");
+  for (const fnName of [
+    "getRecommendedVolunteers",
+    "getOperationMessages",
+    "postOperationMessage",
+    "getAdminReadinessAnalytics",
+    "verifyVolunteerCertificate",
+    "getHazardReports",
+    "triageHazardReport",
+    "getCommunityMap",
+    "getNotifications",
+    "markNotificationRead",
+    "markAllNotificationsRead",
+  ]) {
+    assert.ok(apiSource.includes(`export async function ${fnName}(`), `Missing helper ${fnName} in lib/api.js`);
+  }
+  assert.ok(apiSource.includes("/api/verify/"));
+  assert.ok(apiSource.includes("/api/admin/analytics/readiness"));
+  assert.ok(apiSource.includes("/api/admin/hazards"));
+  assert.ok(apiSource.includes("/api/community/map"));
+  assert.ok(apiSource.includes("/api/notifications"));
+  assert.ok(apiSource.includes("ESAGIP-CERT-2026-0001"));
+  assert.ok(apiSource.includes("status: 409") && apiSource.includes("is_locked"), "Expected read-only lock 409 handling for completed ops");
+
+  // 3. UI & route wiring assertions
+  const verifyPageSource = fs.readFileSync(path.join(__dirname, "..", "app", "verify", "[code]", "page.js"), "utf8");
+  assert.ok(verifyPageSource.includes("verifyVolunteerCertificate"));
+
+  const dashSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "dashboard", "page.js"), "utf8");
+  assert.ok(dashSource.includes("ReadinessAnalyticsPanel"));
+
+  const opsSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "operations", "page.js"), "utf8");
+  assert.ok(opsSource.includes("RecommendedVolunteersModal"));
+  assert.ok(opsSource.includes("OperationTeamChatModal"));
+
+  const communitySource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "community", "page.js"), "utf8");
+  assert.ok(communitySource.includes("LiveCommunityMap"));
+  assert.ok(communitySource.includes("ssr: false"));
+  assert.ok(communitySource.includes("hazard triage queue") || communitySource.includes("Hazard triage queue"));
+  assert.ok(communitySource.includes("triageHazardReport"));
+
+  const headerSource = fs.readFileSync(path.join(__dirname, "..", "components", "Header.js"), "utf8");
+  assert.ok(headerSource.includes("getNotifications"));
+  assert.ok(headerSource.includes("markAllNotificationsRead"));
+
+  const volunteersSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "volunteers", "page.js"), "utf8");
+  assert.ok(volunteersSource.includes("/verify/"));
+});

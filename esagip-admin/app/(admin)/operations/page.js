@@ -9,6 +9,7 @@ import Icon from "@/components/Icon";
 import LoadingBar from "@/components/LoadingBar";
 import Modal from "@/components/Modal";
 import OperationFormFields from "@/components/OperationFormFields";
+import { OperationTeamChatModal, RecommendedVolunteersModal } from "@/components/OperationInsightsModals";
 import ScanPaperOperationPanel, { toManilaDatetimeLocal } from "@/components/ScanPaperOperationPanel";
 import Select from "@/components/Select";
 import { OperationCardSkeleton } from "@/components/Skeleton";
@@ -148,6 +149,10 @@ export default function OperationsPage() {
   const [signupAvailFilter, setSignupAvailFilter] = useState("");
   const [signupAreaFilter, setSignupAreaFilter] = useState("");
   const [removingUserId, setRemovingUserId] = useState(null);
+
+  // Day 2 / Day 4: Smart Match (MCDA) & Team Chat Modals
+  const [smartMatchOp, setSmartMatchOp] = useState(null);
+  const [teamChatOp, setTeamChatOp] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -915,6 +920,14 @@ export default function OperationsPage() {
                       <Button size="small" variant="secondary" onClick={() => openSignupsModal(op)}>
                         Sign-up list ({op.signed_up_count ?? 0})
                       </Button>
+                      {!isArchived && displayStatus !== "completed" && displayStatus !== "cancelled" && (
+                        <Button size="small" variant="secondary" onClick={() => setSmartMatchOp(op)}>
+                          Smart Match
+                        </Button>
+                      )}
+                      <Button size="small" variant="secondary" onClick={() => setTeamChatOp(op)}>
+                        Team Chat
+                      </Button>
                       {!isArchived && (
                         <Button size="small" variant="secondary" onClick={() => openEditModal(op)}>
                           Edit
@@ -1336,6 +1349,16 @@ export default function OperationsPage() {
           </div>
         )}
       </Modal>
+
+      <RecommendedVolunteersModal
+        operation={smartMatchOp}
+        onClose={() => setSmartMatchOp(null)}
+      />
+
+      <OperationTeamChatModal
+        operation={teamChatOp}
+        onClose={() => setTeamChatOp(null)}
+      />
     </div>
   );
 }

@@ -391,6 +391,46 @@
   font-weight: 600;
 }
 
+.hazardToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.hazardDesc {
+  display: grid;
+  gap: 4px;
+  max-width: 380px;
+}
+
+.hazardDesc p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+}
+
+.triageBadgeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hazardNote {
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+}
+
+.hazardStatusCell {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
 @media (max-width: 640px) {
   .twoCol {
     grid-template-columns: 1fr;

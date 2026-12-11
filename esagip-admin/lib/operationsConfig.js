@@ -312,3 +312,91 @@ export function hasOperationStarted(op, nowMs = Date.now()) {
   const startsMs = new Date(op.starts_at).getTime();
   return !Number.isNaN(startsMs) && startsMs <= nowMs;
 }
+
+/**
+ * Multi-Criteria Decision Analysis (MCDA) volunteer ranking:
+ * Skill Match (40%) + Sitio Proximity (25%) + Reliability (20%) + Workload Balance (15%).
+ */
+export function rankVolunteersMcda(operation, volunteers = [], attendance = []) {
+  const requiredIds = new Set((operation?.skills || []).map((s) => Number(s.id)));
+  const opZone = String(operation?.zone_code || "").toLowerCase();
+  const approved = (volunteers || []).filter(
+    (v) => v.status === "approved" && v.is_active !== false && !v.archived_at && !v.deleted_at,
+  );
+
+  const ranked = approved.map((v) => {
+    const volSkillIds = new Set((v.skills || []).map((s) => Number(s.id)));
+    let skillMatch = 100;
+    if (requiredIds.size > 0) {
+      let matched = 0;
+      requiredIds.forEach((id) => {
+        if (volSkillIds.has(id)) matched += 1;
+      });
+      skillMatch = Math.round((matched / requiredIds.size) * 100);
+    }
+
+    const area = String(v.address_area || "").toLowerCase();
+    const zoneToken = opZone.replace(/^zone_\d+_/, "").replace(/_/g, " ").trim();
+    const zoneNumberMatch = opZone.match(/zone_(\d+)/)?.[1];
+    let proximity = 55;
+    if (opZone && area) {
+      if ((zoneToken && area.includes(zoneToken)) || (zoneNumberMatch && area.includes(`zone ${zoneNumberMatch}`))) {
+        proximity = 100;
+      } else if (area.includes("santolan")) {
+        proximity = 75;
+      }
+    }
+
+    const records = (attendance || []).filter((a) => String(a.user_id) === String(v.id));
+    const confirmedCount = records.filter((a) => a.status === "confirmed").length;
+    const absentCount = records.filter((a) => a.status === "absent" || a.status === "rejected").length;
+    const reliability =
+      confirmedCount + absentCount > 0
+        ? Math.round((confirmedCount / (confirmedCount + absentCount)) * 100)
+        : 85;
+
+    let workload = 100;
+    if (v.availability === "on_operation") workload = 35;
+    else if (v.availability === "unavailable") workload = 20;
+    else if (confirmedCount >= 3) workload = 70;
+
+    const totalScore = Math.round(
+      skillMatch * 0.4 + proximity * 0.25 + reliability * 0.2 + workload * 0.15,
+    );
+
+    return {
+      user_id: v.id,
+      name: v.name,
+      email: v.email,
+      contact_number: v.contact_number,
+      address_area: v.address_area,
+      availability: v.availability,
+      readiness_tier: v.readiness_tier || (confirmedCount >= 2 ? "Field-Ready" : "Basic Volunteer"),
+      skills: v.skills || [],
+      match_score: totalScore,
+      breakdown: {
+        skill_match: skillMatch,
+        proximity,
+        reliability,
+        workload_balance: workload,
+      },
+    };
+  });
+
+  ranked.sort((a, b) => b.match_score - a.match_score);
+
+  const coveredSkills = new Set();
+  ranked
+    .filter((item) => item.availability !== "unavailable")
+    .forEach((item) => {
+      (item.skills || []).forEach((s) => coveredSkills.add(Number(s.id)));
+    });
+  const missingSkills = (operation?.skills || [])
+    .filter((s) => !coveredSkills.has(Number(s.id)))
+    .map((s) => s.name);
+
+  return {
+    volunteers: ranked,
+    skill_gaps: missingSkills,
+  };
+}

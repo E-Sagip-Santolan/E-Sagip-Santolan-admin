@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import Badge from "@/components/Badge";
@@ -9,6 +10,7 @@ import Icon from "@/components/Icon";
 import Input from "@/components/Input";
 import Modal from "@/components/Modal";
 import NoAccess from "@/components/NoAccess";
+import OperationFormFields from "@/components/OperationFormFields";
 import Select from "@/components/Select";
 import Table from "@/components/Table";
 import {
@@ -17,6 +19,7 @@ import {
   createCommunityItem,
   createEmergencyContact,
   createEvacuationCenter,
+  createOperation,
   createPreparednessTip,
   deleteAppHelpEntry,
   deleteEmergencyContact,
@@ -24,10 +27,15 @@ import {
   deletePreparednessTip,
   getAppHelpEntries,
   getCommunityItems,
+  getCommunityMap,
   getEmergencyContacts,
   getEvacuationCenters,
+  getHazardReports,
   getPreparednessTips,
+  getSkills,
+  getZones,
   publishCommunityItem,
+  triageHazardReport,
   updateAppHelpEntry,
   updateCommunityItem,
   updateEmergencyContact,
@@ -35,16 +43,66 @@ import {
   updatePreparednessTip,
 } from "@/lib/api";
 import { can } from "@/lib/auth";
+import { invalidateCache } from "@/lib/cache";
+import {
+  DEFAULT_ZONES,
+  buildFreshOperationForm,
+  buildOperationPayload,
+  getCategoryOptionsForHazard,
+  getHazardLabel,
+  getZoneLabel,
+  validateOperationForm,
+} from "@/lib/operationsConfig";
 import { formatDateTime } from "@/lib/rbac";
 import styles from "./page.module.css";
 
+const LiveCommunityMap = dynamic(() => import("@/components/LiveCommunityMap"), {
+  ssr: false,
+  loading: () => <p className={styles.loadingState}>Loading interactive Barangay Santolan map…</p>,
+});
+
 const TABS = [
   { id: "items", label: "Announcements & alerts", icon: "community" },
+  { id: "hazards", label: "Hazard triage queue", icon: "shield" },
+  { id: "map", label: "Live community map", icon: "pin" },
   { id: "centers", label: "Evacuation centers", icon: "pin" },
   { id: "contacts", label: "Emergency directory", icon: "phone" },
   { id: "tips", label: "Preparedness tips", icon: "shield" },
   { id: "app_help", label: "App help (Guide)", icon: "logs" },
 ];
+
+const HAZARD_STATUS_FILTER_OPTIONS = [
+  { value: "", label: "All hazard reports" },
+  { value: "pending", label: "Pending triage" },
+  { value: "verified", label: "Verified" },
+  { value: "converted", label: "Converted to Operation" },
+  { value: "referred", label: "Referred (LGU / Meralco)" },
+  { value: "out_of_scope", label: "Out of scope" },
+  { value: "fixed", label: "Resolved / Fixed" },
+];
+
+function getHazardStatusMeta(status) {
+  switch (status) {
+    case "converted":
+      return { label: "Converted to Op", variant: "success" };
+    case "verified":
+      return { label: "Verified", variant: "primary" };
+    case "referred":
+      return { label: "Referred", variant: "neutral" };
+    case "out_of_scope":
+      return { label: "Out of scope", variant: "danger" };
+    case "fixed":
+      return { label: "Fixed", variant: "success" };
+    default:
+      return { label: "Pending", variant: "warning" };
+  }
+}
+
+function getSeverityVariant(severity) {
+  if (severity === "critical" || severity === "high") return "danger";
+  if (severity === "medium") return "warning";
+  return "neutral";
+}
 
 const CENTER_STATUS_OPTIONS = [
   { value: "open", label: "Open" },
@@ -149,6 +207,23 @@ export default function CommunityPage() {
   // Tab 5: App Help Entries (Guide)
   const [helpEntries, setHelpEntries] = useState([]);
   const [helpLoading, setHelpLoading] = useState(false);
+
+  // Day 3: Hazard Triage Queue & Live Community Map
+  const [hazards, setHazards] = useState([]);
+  const [hazardsLoading, setHazardsLoading] = useState(false);
+  const [hazardStatusFilter, setHazardStatusFilter] = useState("");
+  const [hazardActionId, setHazardActionId] = useState(null);
+  const [communityMap, setCommunityMap] = useState(null);
+  const [mapLoading, setMapLoading] = useState(false);
+  const [skills, setSkills] = useState([]);
+  const [zones, setZones] = useState(DEFAULT_ZONES);
+  const [convertTarget, setConvertTarget] = useState(null);
+  const [convertForm, setConvertForm] = useState(() => buildFreshOperationForm({ defaultSlots: "15" }));
+  const [convertErrors, setConvertErrors] = useState({});
+  const [convertSaving, setConvertSaving] = useState(false);
+  const [triageNoteModal, setTriageNoteModal] = useState(null); // { hazard, action }
+  const [triageNotes, setTriageNotes] = useState("");
+  const [triageSaving, setTriageSaving] = useState(false);
 
   // Item Modal (create/edit)
   const [itemModal, setItemModal] = useState({ open: false, editing: null });
@@ -279,6 +354,64 @@ export default function CommunityPage() {
     }
   }, []);
 
+  const fetchHazards = useCallback(async (overrideStatus) => {
+    setHazardsLoading(true);
+    try {
+      const statusArg = overrideStatus !== undefined ? overrideStatus : hazardStatusFilter;
+      const res = await getHazardReports(statusArg ? { status: statusArg } : {});
+      setHazards(res?.data || []);
+      setError("");
+    } catch (err) {
+      setError(err?.message || "Unable to load citizen hazard reports.");
+    } finally {
+      setHazardsLoading(false);
+    }
+  }, [hazardStatusFilter]);
+
+  const fetchCommunityMap = useCallback(async () => {
+    setMapLoading(true);
+    try {
+      const res = await getCommunityMap();
+      setCommunityMap(res?.data || null);
+      setError("");
+    } catch (err) {
+      setError(err?.message || "Unable to load live community map.");
+    } finally {
+      setMapLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const requestedTab = new URLSearchParams(window.location.search).get("tab");
+    if (!requestedTab || !TABS.some((tab) => tab.id === requestedTab)) return undefined;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) setActiveTab(requestedTab);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasAccess) return undefined;
+    let active = true;
+    getSkills()
+      .then((res) => {
+        if (active && Array.isArray(res?.data)) setSkills(res.data);
+      })
+      .catch(() => {});
+    getZones()
+      .then((res) => {
+        if (active && Array.isArray(res?.data) && res.data.length > 0) setZones(res.data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [hasAccess]);
+
   useEffect(() => {
     if (!hasAccess) return undefined;
     let active = true;
@@ -344,12 +477,36 @@ export default function CommunityPage() {
         } finally {
           if (active) setHelpLoading(false);
         }
+      } else if (activeTab === "hazards") {
+        try {
+          const res = await getHazardReports(hazardStatusFilter ? { status: hazardStatusFilter } : {});
+          if (active) {
+            setHazards(res?.data || []);
+            setError("");
+          }
+        } catch (err) {
+          if (active) setError(err?.message || "Unable to load citizen hazard reports.");
+        } finally {
+          if (active) setHazardsLoading(false);
+        }
+      } else if (activeTab === "map") {
+        try {
+          const res = await getCommunityMap();
+          if (active) {
+            setCommunityMap(res?.data || null);
+            setError("");
+          }
+        } catch (err) {
+          if (active) setError(err?.message || "Unable to load live community map.");
+        } finally {
+          if (active) setMapLoading(false);
+        }
       }
     })();
     return () => {
       active = false;
     };
-  }, [hasAccess, activeTab, typeFilter, statusFilter, itemsPage]);
+  }, [hasAccess, activeTab, typeFilter, statusFilter, itemsPage, hazardStatusFilter]);
 
   if (!hasAccess) {
     return (
@@ -368,6 +525,108 @@ export default function CommunityPage() {
     if (nextTab === "contacts") setContactsLoading(true);
     if (nextTab === "tips") setTipsLoading(true);
     if (nextTab === "app_help") setHelpLoading(true);
+    if (nextTab === "hazards") setHazardsLoading(true);
+    if (nextTab === "map") setMapLoading(true);
+  }
+
+  // ---- Day 3: Hazard Triage Handlers ----
+  async function handleQuickTriage(hazard, action, notes = "") {
+    setHazardActionId(hazard.id);
+    setFeedback(null);
+    try {
+      const res = await triageHazardReport(hazard.id, { action, notes });
+      setFeedback({ type: "success", text: res?.message || "Hazard status updated." });
+      await fetchHazards();
+    } catch (err) {
+      setFeedback({ type: "error", text: err?.message || "Unable to update hazard report." });
+    } finally {
+      setHazardActionId(null);
+    }
+  }
+
+  function openConvertHazardModal(hazard) {
+    const hazardType = getCategoryOptionsForHazard(hazard.hazard_type).length
+      ? hazard.hazard_type
+      : "flood";
+    const defaultCategory = getCategoryOptionsForHazard(hazardType)[0]?.value || "";
+    const fresh = buildFreshOperationForm({ defaultSlots: "15" });
+    setConvertForm({
+      ...fresh,
+      title: `Response: ${hazard.title}`.slice(0, 120),
+      hazard_type: hazardType,
+      category: defaultCategory,
+      zone_code: hazard.zone_code || zones[0]?.code || DEFAULT_ZONES[0].code,
+      location: hazard.location || "",
+      description: hazard.description || "",
+    });
+    setConvertErrors({});
+    setConvertTarget(hazard);
+  }
+
+  function toggleConvertSkill(skillId) {
+    setConvertForm((prev) => {
+      const exists = prev.skills.includes(skillId);
+      return {
+        ...prev,
+        skills: exists ? prev.skills.filter((id) => id !== skillId) : [...prev.skills, skillId],
+      };
+    });
+  }
+
+  async function handleSubmitConvertHazard(event) {
+    event.preventDefault();
+    if (!convertTarget) return;
+    const { errors: errs, slots } = validateOperationForm(convertForm);
+    if (Object.keys(errs).length) {
+      setConvertErrors(errs);
+      return;
+    }
+
+    setConvertSaving(true);
+    setConvertErrors({});
+    setFeedback(null);
+    try {
+      const createdRes = await createOperation(buildOperationPayload(convertForm, slots));
+      const createdId = createdRes?.data?.id || null;
+      await triageHazardReport(convertTarget.id, {
+        action: "convert",
+        operation_id: createdId,
+        notes: `Converted into scheduled operation${createdId ? ` #${createdId}` : ""}.`,
+      });
+      invalidateCache("operations");
+      invalidateCache("dashboard");
+      setConvertTarget(null);
+      setFeedback({
+        type: "success",
+        text: `Hazard converted into operation "${convertForm.title.trim()}".`,
+      });
+      await fetchHazards();
+    } catch (err) {
+      setFeedback({ type: "error", text: err?.message || "Failed to convert hazard into an operation." });
+    } finally {
+      setConvertSaving(false);
+    }
+  }
+
+  async function handleSubmitTriageNote(event) {
+    event.preventDefault();
+    if (!triageNoteModal) return;
+    setTriageSaving(true);
+    setFeedback(null);
+    try {
+      const res = await triageHazardReport(triageNoteModal.hazard.id, {
+        action: triageNoteModal.action,
+        notes: triageNotes.trim(),
+      });
+      setFeedback({ type: "success", text: res?.message || "Hazard triage updated." });
+      setTriageNoteModal(null);
+      setTriageNotes("");
+      await fetchHazards();
+    } catch (err) {
+      setFeedback({ type: "error", text: err?.message || "Unable to update hazard report." });
+    } finally {
+      setTriageSaving(false);
+    }
   }
 
   // ---- Community Items Handlers ----
@@ -918,6 +1177,129 @@ export default function CommunityPage() {
     },
   ];
 
+  const hazardColumns = [
+    {
+      key: "title",
+      label: "Hazard report",
+      render: (val, row) => (
+        <div className={styles.hazardDesc}>
+          <strong>{val}</strong>
+          <p>{row.description}</p>
+          <div className={styles.triageBadgeRow}>
+            <Badge variant={getSeverityVariant(row.severity)}>
+              {String(row.severity || "medium").toUpperCase()}
+            </Badge>
+            <Badge variant={row.hazard_type === "fire" ? "danger" : "primary"}>
+              {getHazardLabel(row.hazard_type)}
+            </Badge>
+            {row.reporter_name && <span className={styles.dateCell}>Reported by {row.reporter_name}</span>}
+          </div>
+          {row.triage_notes && (
+            <small className={styles.hazardNote}>Coordinator note: {row.triage_notes}</small>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "location",
+      label: "Location & zone",
+      render: (val, row) => (
+        <div>
+          <strong>{val || "—"}</strong>
+          <div className={styles.dateCell}>{getZoneLabel(row.zone_code, zones)}</div>
+        </div>
+      ),
+    },
+    {
+      key: "upvotes_count",
+      label: "Upvotes",
+      render: (val) => <Badge variant="primary">{val ?? 0} confirms</Badge>,
+    },
+    {
+      key: "status",
+      label: "Triage status",
+      render: (val, row) => {
+        const meta = getHazardStatusMeta(val);
+        return (
+          <div className={styles.hazardStatusCell}>
+            <Badge variant={meta.variant}>{meta.label}</Badge>
+            {row.converted_operation_id && (
+              <span className={styles.dateCell}>Op #{row.converted_operation_id}</span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: "actions",
+      label: "Triage actions",
+      stickyRight: true,
+      render: (_, row) => {
+        const busy = hazardActionId === row.id;
+        return (
+          <div className={styles.rowActions}>
+            {row.status === "pending" && (
+              <Button
+                size="small"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => handleQuickTriage(row, "verify")}
+              >
+                Verify
+              </Button>
+            )}
+            {row.status !== "converted" && row.status !== "fixed" && row.status !== "out_of_scope" && (
+              <Button
+                size="small"
+                variant="primary"
+                disabled={busy}
+                onClick={() => openConvertHazardModal(row)}
+              >
+                Convert to Op
+              </Button>
+            )}
+            {row.status !== "fixed" && row.status !== "out_of_scope" && (
+              <Button
+                size="small"
+                variant="success"
+                disabled={busy}
+                onClick={() => handleQuickTriage(row, "fix", "Resolved and verified clear by BDRRMC.")}
+              >
+                Mark fixed
+              </Button>
+            )}
+            {row.status !== "referred" && row.status !== "fixed" && row.status !== "out_of_scope" && (
+              <Button
+                size="small"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setTriageNotes("");
+                  setTriageNoteModal({ hazard: row, action: "refer" });
+                }}
+              >
+                Refer
+              </Button>
+            )}
+            {row.status !== "out_of_scope" && row.status !== "fixed" && (
+              <Button
+                size="small"
+                variant="danger"
+                disabled={busy}
+                onClick={() => {
+                  setTriageNotes("");
+                  setTriageNoteModal({ hazard: row, action: "out_of_scope" });
+                }}
+              >
+                Out of scope
+              </Button>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+
   const helpColumns = [
     { key: "title", label: "Help topic", render: (val) => <strong>{val}</strong> },
     {
@@ -996,6 +1378,20 @@ export default function CommunityPage() {
       return (
         <Button leadingIcon={<Icon name="plus" className={styles.btnIcon} />} onClick={() => openHelpModal(null)}>
           Add app help entry
+        </Button>
+      );
+    }
+    if (activeTab === "hazards") {
+      return (
+        <Button variant="secondary" loading={hazardsLoading} onClick={() => fetchHazards()}>
+          Refresh hazard queue
+        </Button>
+      );
+    }
+    if (activeTab === "map") {
+      return (
+        <Button variant="secondary" loading={mapLoading} onClick={() => fetchCommunityMap()}>
+          Refresh map pins
         </Button>
       );
     }
@@ -1260,6 +1656,134 @@ export default function CommunityPage() {
           )}
         </Card>
       )}
+
+      {/* TAB: Citizen Hazard Triage Queue */}
+      {activeTab === "hazards" && (
+        <Card
+          title="Citizen hazard triage queue"
+          subtitle="Verify community-reported hazards, convert urgent reports into volunteer operations in 1 click, or refer to city agencies"
+        >
+          <div className={styles.hazardToolbar}>
+            <Select
+              aria-label="Filter hazard reports by triage status"
+              options={HAZARD_STATUS_FILTER_OPTIONS}
+              value={hazardStatusFilter}
+              onChange={(event) => setHazardStatusFilter(event.target.value)}
+            />
+            <span className={styles.dateCell}>
+              Sorted by community upvotes so widespread barangay risks rise to the top.
+            </span>
+          </div>
+
+          {hazardsLoading ? (
+            <p className={styles.loadingState}>Loading citizen hazard reports…</p>
+          ) : (
+            <Table
+              columns={hazardColumns}
+              rows={hazards}
+              emptyMessage="No hazard reports match the current triage filter."
+            />
+          )}
+        </Card>
+      )}
+
+      {/* TAB: Live Community Map */}
+      {activeTab === "map" && (
+        <Card
+          title="Barangay Santolan live community map"
+          subtitle="Interactive Leaflet map of active operations, urgent hazard reports, and designated evacuation centers"
+        >
+          <LiveCommunityMap mapData={communityMap} loading={mapLoading} />
+        </Card>
+      )}
+
+      {/* MODAL: Convert Hazard to Operation */}
+      <Modal
+        open={Boolean(convertTarget)}
+        onClose={() => !convertSaving && setConvertTarget(null)}
+        title="Convert hazard report to operation"
+        subtitle={
+          convertTarget
+            ? `Pre-filled from "${convertTarget.title}" (${convertTarget.upvotes_count || 0} upvotes). Review details before publishing.`
+            : ""
+        }
+        icon={<Icon name="operations" />}
+        size="wide"
+      >
+        <form className={styles.modalForm} onSubmit={handleSubmitConvertHazard} noValidate>
+          <OperationFormFields
+            idPrefix="hazard-convert"
+            formState={convertForm}
+            setFormState={setConvertForm}
+            formErrors={convertErrors}
+            skills={skills}
+            zones={zones}
+            onToggleSkill={toggleConvertSkill}
+          />
+          <div className={styles.modalActions}>
+            <Button
+              variant="secondary"
+              onClick={() => setConvertTarget(null)}
+              disabled={convertSaving}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" loading={convertSaving}>
+              {convertSaving ? "Converting & publishing…" : "Publish operation"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* MODAL: Refer / Out-of-Scope Triage Decision */}
+      <Modal
+        open={Boolean(triageNoteModal)}
+        onClose={() => !triageSaving && setTriageNoteModal(null)}
+        title={
+          triageNoteModal?.action === "refer"
+            ? "Refer hazard report to partner agency"
+            : "Mark hazard report out of scope"
+        }
+        subtitle={triageNoteModal?.hazard?.title || ""}
+        icon={<Icon name="shield" />}
+      >
+        <form className={styles.modalForm} onSubmit={handleSubmitTriageNote} noValidate>
+          <div className={styles.textareaField}>
+            <label htmlFor="hazard-triage-notes">
+              {triageNoteModal?.action === "refer"
+                ? "Referral details (e.g. Meralco, Pasig DRRMO, Manila Water)"
+                : "Reason for marking out of scope"}
+            </label>
+            <textarea
+              id="hazard-triage-notes"
+              rows={3}
+              placeholder={
+                triageNoteModal?.action === "refer"
+                  ? "Referred to Meralco / Pasig City Engineering with ticket reference…"
+                  : "Outside Barangay Santolan jurisdiction or duplicate report…"
+              }
+              value={triageNotes}
+              onChange={(event) => setTriageNotes(event.target.value)}
+            />
+          </div>
+          <div className={styles.modalActions}>
+            <Button
+              variant="secondary"
+              onClick={() => setTriageNoteModal(null)}
+              disabled={triageSaving}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant={triageNoteModal?.action === "out_of_scope" ? "danger" : "primary"}
+              loading={triageSaving}
+            >
+              {triageSaving ? "Saving…" : "Confirm decision"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       {/* MODAL: Create / Edit Community Item */}
       <Modal

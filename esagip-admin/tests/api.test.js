@@ -427,8 +427,14 @@ test("Day 1 operation controls, Leaflet dependency, and audit guardrails", async
     config.HAZARD_TYPE_OPTIONS.map((item) => item.value),
     ["flood", "fire"],
   );
-  assert.ok(config.getCategoryOptionsForHazard("flood").some((c) => c.value === "post_flood_drainage_clearing"));
-  assert.ok(config.getCategoryOptionsForHazard("fire").some((c) => c.value === "post_fire_debris_clearing"));
+  assert.deepEqual(
+    config.getCategoryOptionsForHazard("flood").map((c) => c.value),
+    ["post_flood_debris", "post_flood_drainage", "relief_distribution", "evacuation_support"],
+  );
+  assert.deepEqual(
+    config.getCategoryOptionsForHazard("fire").map((c) => c.value),
+    ["post_fire_cleanup", "relief_distribution", "evacuation_support"],
+  );
   assert.ok(config.DEFAULT_ZONES.length >= 5);
 
   const normalized = config.normalizeZone({ zone_code: "z1", label: "Zone 1 Custom", latitude: "14.61", longitude: "121.08" });
@@ -445,7 +451,7 @@ test("Day 1 operation controls, Leaflet dependency, and audit guardrails", async
   const invalidForm = {
     ...validForm,
     hazard_type: "fire",
-    category: "post_flood_drainage_clearing",
+    category: "post_flood_drainage",
     volunteer_slots: "-25",
     starts_at: "2026-12-10T08:00",
     ends_at: "2026-12-10T07:00",

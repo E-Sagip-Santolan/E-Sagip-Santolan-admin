@@ -8,18 +8,15 @@ export const HAZARD_TYPE_OPTIONS = [
 
 export const OPERATION_CATEGORIES_BY_HAZARD = {
   flood: [
-    { value: "post_flood_drainage_clearing", label: "Post-Flood Drainage & Debris Clearing" },
-    { value: "flood_relief_distribution", label: "Flood Relief Packing & Distribution" },
-    { value: "evacuation_center_support", label: "Evacuation Center Support & Sanitation" },
-    { value: "post_flood_medical_outreach", label: "Post-Flood Medical & Wellness Support" },
-    { value: "flood_damage_assessment", label: "Post-Flood Rapid Needs Assessment" },
+    { value: "post_flood_debris", label: "Post-Flood Debris Clearing" },
+    { value: "post_flood_drainage", label: "Post-Flood Drainage Clearing" },
+    { value: "relief_distribution", label: "Relief Goods Distribution" },
+    { value: "evacuation_support", label: "Evacuation Center Support" },
   ],
   fire: [
-    { value: "post_fire_debris_clearing", label: "Post-Fire Debris Clearing (Post-BFP Clearance)" },
-    { value: "fire_relief_distribution", label: "Fire Relief Packs & Temporary Shelter Support" },
-    { value: "fire_evacuation_assistance", label: "Displaced Family Care & Shelter Coordination" },
-    { value: "fire_medical_psychological_aid", label: "Post-Fire First Aid & Psychological Support" },
-    { value: "fire_rehab_assessment", label: "Post-Fire Recovery & Needs Assessment" },
+    { value: "post_fire_cleanup", label: "Post-Fire Debris Clearing" },
+    { value: "relief_distribution", label: "Relief Goods Distribution" },
+    { value: "evacuation_support", label: "Evacuation Center Support" },
   ],
 };
 

@@ -18,6 +18,11 @@ import {
   updateSessionUser,
 } from "@/lib/auth";
 import { ALL_PERMISSION_KEYS, validatePassword } from "@/lib/rbac";
+import {
+  DEFAULT_ZONES,
+  normalizeZone,
+  rankVolunteersMcda,
+} from "@/lib/operationsConfig";
 
 let mockVolunteers = [
   ...mockVolunteersSeed.map((item) => ({
@@ -112,6 +117,128 @@ let mockAppHelpEntries = [
     updated_at: "2026-12-07T09:00:00+08:00",
   },
 ];
+
+let mockHazards = [
+  {
+    id: 501,
+    title: "Clogged drainage canal along Paseo de Animales",
+    description: "Silt and plastic debris blocking street drainage after overnight monsoon rain; ankle-deep pooling near residential walkway.",
+    hazard_type: "flood",
+    zone_code: "zone_4_paseo_animales",
+    location: "Paseo de Animales corner Sto. Tomas, Brgy. Santolan",
+    severity: "urgent",
+    status: "reported",
+    upvotes_count: 14,
+    reporter_name: "Maria Santos",
+    photo_url: null,
+    triage_notes: null,
+    converted_operation_id: null,
+    created_at: "2026-12-10T07:30:00+08:00",
+  },
+  {
+    id: 502,
+    title: "Charred timber & post-fire debris near Rafael Compound",
+    description: "Post-BFP clearance debris piled along narrow alley; needs organized volunteer hauling and sanitation.",
+    hazard_type: "fire",
+    zone_code: "zone_5_m_de_leon",
+    location: "Rafael Compound, M. De Leon West, Brgy. Santolan",
+    severity: "urgent",
+    status: "verified",
+    upvotes_count: 19,
+    reporter_name: "Miguel Garcia",
+    photo_url: null,
+    triage_notes: "Verified by BDRRMC zone marshal; ready to convert into cleanup operation.",
+    converted_operation_id: null,
+    created_at: "2026-12-09T16:15:00+08:00",
+  },
+  {
+    id: 503,
+    title: "Mud buildup at Tawiran access ramp",
+    description: "Slippery mud residue on pedestrian ramp beside Tawiran creek.",
+    hazard_type: "flood",
+    zone_code: "zone_2_tawiran",
+    location: "Tawiran St., Brgy. Santolan",
+    severity: "moderate",
+    status: "referred",
+    upvotes_count: 6,
+    reporter_name: "Juan Dela Cruz",
+    photo_url: null,
+    triage_notes: "Referred to Pasig City Engineering dredging crew (heavy grader needed).",
+    converted_operation_id: null,
+    created_at: "2026-12-08T11:45:00+08:00",
+  },
+];
+
+let mockNotifications = [
+  {
+    id: 1,
+    type: "hazard_urgent",
+    title: "Urgent hazard report reached 19 upvotes",
+    body: "Post-fire debris near Rafael Compound (Zone 5) is verified and ready for 1-click operation conversion.",
+    href: "/community?tab=hazards",
+    is_read: false,
+    created_at: "2026-12-11T08:15:00+08:00",
+  },
+  {
+    id: 2,
+    type: "readiness_prealert",
+    title: "Pre-Alert: Monsoon drainage coverage",
+    body: "Open-Meteo forecasts moderate afternoon rain; standby First Aid & Clean-Up volunteers recommended in Zone 4.",
+    href: "/dashboard",
+    is_read: false,
+    created_at: "2026-12-11T07:00:00+08:00",
+  },
+  {
+    id: 3,
+    type: "volunteer_pending",
+    title: "2 volunteer applications awaiting ID review",
+    body: "Carla Mendoza and Ana Reyes submitted valid IDs for 18+ residency verification.",
+    href: "/volunteers?tab=pending",
+    is_read: true,
+    created_at: "2026-12-10T17:30:00+08:00",
+  },
+];
+
+const mockOperationMessages = {
+  "1": [
+    {
+      id: 1,
+      sender_name: "Ramon Cruz",
+      sender_role: "Coordinator",
+      message: "Assembly starts at 7:30 AM inside Santolan Covered Court. Bring extra drinking water and wear closed shoes.",
+      is_pinned: true,
+      created_at: "2026-12-04T18:00:00+08:00",
+    },
+    {
+      id: 2,
+      sender_name: "Maria Santos",
+      sender_role: "Volunteer",
+      message: "Confirmed! Bringing two extra first-aid pouch kits from Zone 2.",
+      is_pinned: false,
+      created_at: "2026-12-04T19:10:00+08:00",
+    },
+  ],
+  "2": [
+    {
+      id: 3,
+      sender_name: "Elena Santos",
+      sender_role: "Coordinator",
+      message: "Zone marshals: please check in using today's 6-digit duty code upon arrival at Santolan Elementary School.",
+      is_pinned: true,
+      created_at: "2026-11-29T06:30:00+08:00",
+    },
+  ],
+  "3": [
+    {
+      id: 4,
+      sender_name: "Ramon Cruz",
+      sender_role: "Coordinator",
+      message: "Thank you to all medical volunteers! Confirmed service hours are now available on your QR certificates.",
+      is_pinned: true,
+      created_at: "2026-11-20T15:30:00+08:00",
+    },
+  ],
+};
 const mockSignupsByOp = Object.fromEntries(
   Object.entries(mockSignupsSeed).map(([opId, rows]) => [
     opId,
@@ -768,9 +895,28 @@ function hydrateMockOperation(op) {
   };
 }
 
+export async function getZones() {
+  if (isMockMode()) {
+    return { data: DEFAULT_ZONES.map((z) => ({ ...z })), message: "OK" };
+  }
+  try {
+    const res = await apiRequest("/api/zones");
+    const rows = Array.isArray(res?.data) ? res.data.map(normalizeZone).filter(Boolean) : [];
+    return {
+      ...res,
+      data: rows.length > 0 ? rows : DEFAULT_ZONES.map((z) => ({ ...z })),
+    };
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) {
+      return { data: DEFAULT_ZONES.map((z) => ({ ...z })), source: "fallback", message: "OK" };
+    }
+    throw err;
+  }
+}
+
 export async function getOperations(params = {}, { signal } = {}) {
   if (isMockMode()) {
-    const { status, skill, search, archived, page = 1, per_page: perPage = 10 } = params;
+    const { status, skill, hazard_type: hazardType, zone_code: zoneCode, search, archived, page = 1, per_page: perPage = 10 } = params;
     const showArchived = archived === true || archived === "true" || archived === 1 || archived === "1";
     let list = mockOperations
       .filter((op) => (showArchived ? Boolean(op.archived_at) : !op.archived_at))
@@ -778,6 +924,12 @@ export async function getOperations(params = {}, { signal } = {}) {
 
     if (status) {
       list = list.filter((op) => op.display_status === status);
+    }
+    if (hazardType) {
+      list = list.filter((op) => op.hazard_type === hazardType);
+    }
+    if (zoneCode) {
+      list = list.filter((op) => op.zone_code === zoneCode);
     }
     if (skill) {
       list = list.filter((op) => (op.skills || []).some((s) => String(s.id) === String(skill)));
@@ -833,6 +985,9 @@ export async function getOperation(id) {
 
 export async function createOperation({
   title,
+  hazard_type = "",
+  category = "",
+  zone_code = "",
   description = "",
   location,
   starts_at,
@@ -869,6 +1024,9 @@ export async function createOperation({
     const created = {
       id: nextId,
       title: String(title).trim(),
+      hazard_type: String(hazard_type || "").trim() || null,
+      category: String(category || "").trim() || null,
+      zone_code: String(zone_code || "").trim() || null,
       description: String(description || "").trim() || null,
       location: String(location).trim(),
       starts_at: new Date(starts_at).toISOString(),
@@ -887,18 +1045,23 @@ export async function createOperation({
     return { data: hydrateMockOperation(created), message: "Operation created." };
   }
 
+  const body = {
+    title: String(title).trim(),
+    description: String(description || "").trim() || null,
+    location: String(location).trim(),
+    starts_at,
+    ends_at,
+    volunteer_slots: Number(volunteer_slots),
+    safety_reminder: String(safety_reminder).trim(),
+    skills: (skills || []).map(Number),
+  };
+  if (String(hazard_type || "").trim()) body.hazard_type = String(hazard_type).trim();
+  if (String(category || "").trim()) body.category = String(category).trim();
+  if (String(zone_code || "").trim()) body.zone_code = String(zone_code).trim();
+
   return apiRequest("/api/operations", {
     method: "POST",
-    body: {
-      title: String(title).trim(),
-      description: String(description || "").trim() || null,
-      location: String(location).trim(),
-      starts_at,
-      ends_at,
-      volunteer_slots: Number(volunteer_slots),
-      safety_reminder: String(safety_reminder).trim(),
-      skills: (skills || []).map(Number),
-    },
+    body,
   });
 }
 
@@ -1013,6 +1176,12 @@ export async function updateOperation(id, updates) {
     }
 
     if (updates.title !== undefined) op.title = String(updates.title).trim();
+    if (updates.hazard_type !== undefined) op.hazard_type = String(updates.hazard_type || "").trim() || null;
+    if (updates.category !== undefined) op.category = String(updates.category || "").trim() || null;
+    if (updates.zone_code !== undefined) op.zone_code = String(updates.zone_code || "").trim() || null;
+    if (updates.late_encoding_reason !== undefined) {
+      op.late_encoding_reason = String(updates.late_encoding_reason || "").trim() || null;
+    }
     if (updates.description !== undefined) op.description = String(updates.description || "").trim() || null;
     if (updates.location !== undefined) op.location = String(updates.location).trim();
     if (updates.starts_at !== undefined) op.starts_at = new Date(updates.starts_at).toISOString();
@@ -1078,7 +1247,12 @@ export async function completeOperation(id) {
   return apiRequest(`/api/operations/${id}/complete`, { method: "POST" });
 }
 
-export async function cancelOperation(id) {
+export async function cancelOperation(id, payload = {}) {
+  const cleanReason =
+    typeof payload === "string"
+      ? payload.trim()
+      : String(payload?.reason ?? payload?.cancellation_reason ?? "").trim();
+
   if (isMockMode()) {
     const op = mockOperations.find((item) => String(item.id) === String(id));
     if (!op) throw new ApiError("Not found.", { status: 404 });
@@ -1086,13 +1260,17 @@ export async function cancelOperation(id) {
       throw new ApiError("Only scheduled operations can be cancelled.", { status: 409 });
     }
     op.status = "cancelled";
+    if (cleanReason) op.cancellation_reason = cleanReason;
     const hydrated = hydrateMockOperation(op);
     return {
       data: { id: hydrated.id, status: hydrated.status, display_status: hydrated.display_status },
       message: "Operation cancelled.",
     };
   }
-  return apiRequest(`/api/operations/${id}/cancel`, { method: "POST" });
+  return apiRequest(`/api/operations/${id}/cancel`, {
+    method: "POST",
+    ...(cleanReason ? { body: { reason: cleanReason, cancellation_reason: cleanReason } } : {}),
+  });
 }
 
 export async function archiveOperation(id) {
@@ -1123,6 +1301,434 @@ export async function unarchiveOperation(id) {
     return { data: hydrateMockOperation(op), message: "Operation restored from archive." };
   }
   return apiRequest(`/api/operations/${id}/unarchive`, { method: "POST" });
+}
+
+export async function getRecommendedVolunteers(operationId) {
+  const buildFallback = () => {
+    const op = mockOperations.find((item) => String(item.id) === String(operationId)) || mockOperations[0];
+    const ranked = rankVolunteersMcda(op, mockVolunteers, mockAttendance);
+    return {
+      data: ranked.volunteers,
+      meta: { skill_gaps: ranked.skill_gaps, weights: { skill: 40, proximity: 25, reliability: 20, workload: 15 } },
+      message: "OK",
+    };
+  };
+
+  if (isMockMode()) {
+    return buildFallback();
+  }
+  try {
+    return await apiRequest(`/api/operations/${operationId}/recommended-volunteers`);
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) {
+      return { ...buildFallback(), source: "fallback" };
+    }
+    throw err;
+  }
+}
+
+export async function getOperationMessages(operationId) {
+  if (isMockMode()) {
+    const op = mockOperations.find((item) => String(item.id) === String(operationId));
+    const display = op ? computeMockDisplayStatus(op) : "scheduled";
+    return {
+      data: [...(mockOperationMessages[String(operationId)] || [])],
+      meta: { is_locked: display === "completed" || display === "cancelled", display_status: display },
+      message: "OK",
+    };
+  }
+  try {
+    return await apiRequest(`/api/operations/${operationId}/messages`);
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) {
+      return {
+        data: [...(mockOperationMessages[String(operationId)] || [])],
+        meta: { is_locked: false },
+        source: "fallback",
+        message: "OK",
+      };
+    }
+    throw err;
+  }
+}
+
+export async function postOperationMessage(operationId, { message, is_pinned = false }) {
+  const cleanMsg = String(message || "").trim();
+  if (!cleanMsg) {
+    throw new ApiError("Message cannot be empty.", {
+      status: 422,
+      errors: { message: ["Please enter a message before sending."] },
+    });
+  }
+  if (isMockMode()) {
+    const op = mockOperations.find((item) => String(item.id) === String(operationId));
+    const display = op ? computeMockDisplayStatus(op) : "scheduled";
+    if (display === "completed" || display === "cancelled") {
+      throw new ApiError("This operation has ended. Team chat is locked (read-only).", { status: 409 });
+    }
+    const actor = getMockCurrentUser();
+    const list = mockOperationMessages[String(operationId)] || [];
+    const created = {
+      id: Date.now(),
+      sender_name: actor?.name || "Coordinator",
+      sender_role: "Coordinator",
+      message: cleanMsg,
+      is_pinned: Boolean(is_pinned),
+      created_at: new Date().toISOString(),
+    };
+    mockOperationMessages[String(operationId)] = [...list, created];
+    return { data: created, message: is_pinned ? "Pinned announcement posted." : "Message sent." };
+  }
+  return apiRequest(`/api/operations/${operationId}/messages`, {
+    method: "POST",
+    body: { message: cleanMsg, is_pinned: Boolean(is_pinned) },
+  });
+}
+
+export async function getAdminReadinessAnalytics() {
+  const buildFallback = () => {
+    const approvedCount = mockVolunteers.filter((v) => v.status === "approved" && v.is_active !== false).length;
+    const standbyCount = mockVolunteers.filter(
+      (v) => v.status === "approved" && v.is_active !== false && v.availability === "available",
+    ).length;
+    const activeOps = mockOperations.filter((op) => !op.archived_at && op.status === "scheduled").length;
+    const urgentHazards = mockHazards.filter((h) => h.status === "reported" || h.status === "verified").length;
+    const readinessScore = Math.max(35, Math.min(98, 62 + standbyCount * 6 + activeOps * 4 - urgentHazards * 4));
+
+    return {
+      data: {
+        readiness_score: readinessScore,
+        readiness_level: readinessScore >= 75 ? "High Readiness" : readinessScore >= 55 ? "Moderate Readiness" : "Elevated Alert",
+        standby_volunteers: standbyCount,
+        approved_volunteers: approvedCount,
+        open_urgent_hazards: urgentHazards,
+        weather: {
+          condition: "Scattered Monsoon Showers",
+          temp_c: 29,
+          precipitation_mm: 6.4,
+          rainfall_risk: "Moderate",
+          fire_risk: "Low",
+          source: "Open-Meteo",
+        },
+        monthly_trends: [
+          { month: "Jan", flood: 1, fire: 2 },
+          { month: "Feb", flood: 1, fire: 3 },
+          { month: "Mar", flood: 0, fire: 5 },
+          { month: "Apr", flood: 0, fire: 6 },
+          { month: "May", flood: 1, fire: 4 },
+          { month: "Jun", flood: 4, fire: 2 },
+          { month: "Jul", flood: 7, fire: 1 },
+          { month: "Aug", flood: 8, fire: 1 },
+          { month: "Sep", flood: 6, fire: 1 },
+          { month: "Oct", flood: 5, fire: 2 },
+          { month: "Nov", flood: 4, fire: 2 },
+          { month: "Dec", flood: 3, fire: 2 },
+        ],
+        pre_alerts: [
+          {
+            id: "pre-1",
+            severity: "warning",
+            title: "Pre-Rainy Drainage Priority (Zone 4 & Zone 2)",
+            message: "Historical flood incidents rise between July–November. Recommend scheduling preventive clearing in Paseo de Animales & Tawiran.",
+          },
+          {
+            id: "pre-2",
+            severity: "info",
+            title: "Dry-Season Fire Readiness Window (Mar–May)",
+            message: "Historical structural fire calls peak in March–May around dense M. De Leon West compounds.",
+          },
+        ],
+        skill_gaps: [
+          { skill: "Basic First Aid / CPR", standby: 1, recommended: 3, status: "low" },
+          { skill: "Relief Goods Packing", standby: 2, recommended: 3, status: "moderate" },
+          { skill: "Debris Clearing & Heavy Lifting", standby: 1, recommended: 2, status: "low" },
+        ],
+      },
+      message: "OK",
+    };
+  };
+
+  if (isMockMode()) {
+    return buildFallback();
+  }
+  try {
+    return await apiRequest("/api/admin/analytics/readiness");
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) {
+      return { ...buildFallback(), source: "fallback" };
+    }
+    throw err;
+  }
+}
+
+export async function verifyVolunteerCertificate(code) {
+  const cleanCode = String(code || "").trim().toUpperCase();
+  if (!cleanCode) {
+    throw new ApiError("Certificate verification code is required.", { status: 422 });
+  }
+
+  const mockCerts = {
+    "ESAGIP-CERT-2026-0001": {
+      valid: true,
+      certificate_code: "ESAGIP-CERT-2026-0001",
+      volunteer_code: "ESAGIP-VOL-0105",
+      volunteer_name: "Maria Santos",
+      zone_name: "Zone 2 — Tawiran / Amang Rodriguez",
+      readiness_tier: "Rapid Responder",
+      confirmed_hours: 18.5,
+      operations_completed: 4,
+      skills: ["Basic First Aid / CPR", "Relief Goods Packing"],
+      issued_at: "2026-12-08T16:30:00+08:00",
+      signature_hash: "hmac-sha256:9f84c2e1...b73a10d4",
+      verified_by: "Barangay Santolan BDRRMC",
+    },
+    "ESAGIP-CERT-2026-0104": {
+      valid: true,
+      certificate_code: "ESAGIP-CERT-2026-0104",
+      volunteer_code: "ESAGIP-VOL-0104",
+      volunteer_name: "Juan Dela Cruz",
+      zone_name: "Zone 3 — F. Mariano / Concepcion",
+      readiness_tier: "Field-Ready",
+      confirmed_hours: 12.0,
+      operations_completed: 3,
+      skills: ["Boat / Bangka Operator", "Donation Sorting"],
+      issued_at: "2026-12-06T14:00:00+08:00",
+      signature_hash: "hmac-sha256:3a11d8c7...40e91b22",
+      verified_by: "Barangay Santolan BDRRMC",
+    },
+  };
+
+  if (isMockMode()) {
+    const match = mockCerts[cleanCode];
+    if (!match) {
+      return {
+        data: { valid: false, certificate_code: cleanCode },
+        message: "Certificate code was not found or failed HMAC signature verification.",
+      };
+    }
+    return { data: match, message: "Verified digital volunteer credential." };
+  }
+
+  const apiUrl = getApiBaseUrl();
+  let response;
+  try {
+    response = await fetch(`${apiUrl}/api/verify/${encodeURIComponent(cleanCode)}`, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+  } catch (err) {
+    throw new ApiError(err instanceof Error ? err.message : "Unable to verify certificate.", { status: 0 });
+  }
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  if (response.status === 404) {
+    if (mockCerts[cleanCode]) {
+      return { data: mockCerts[cleanCode], source: "fallback", message: "Verified demo credential." };
+    }
+    return {
+      data: { valid: false, certificate_code: cleanCode },
+      message: payload?.message || "Certificate not found or invalid.",
+    };
+  }
+  if (!response.ok) {
+    throw new ApiError(payload?.message || `Verification failed (HTTP ${response.status}).`, {
+      status: response.status,
+    });
+  }
+  return {
+    data: { valid: true, ...(payload?.data || payload) },
+    message: payload?.message || "Verified.",
+  };
+}
+
+export async function getHazardReports(params = {}) {
+  const filterMock = () => {
+    let list = mockHazards.map((h) => ({ ...h }));
+    if (params.status) list = list.filter((h) => h.status === params.status);
+    if (params.hazard_type) list = list.filter((h) => h.hazard_type === params.hazard_type);
+    list.sort((a, b) => (b.upvotes_count || 0) - (a.upvotes_count || 0));
+    return { data: list, message: "OK" };
+  };
+
+  if (isMockMode()) return filterMock();
+  try {
+    return await apiRequest(`/api/admin/hazards${buildQuery(params)}`);
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) {
+      return { ...filterMock(), source: "fallback" };
+    }
+    throw err;
+  }
+}
+
+export async function triageHazardReport(id, { action, notes = "", operation_id = null } = {}) {
+  const updateLocal = () => {
+    const item = mockHazards.find((h) => String(h.id) === String(id));
+    if (!item) throw new ApiError("Hazard report not found.", { status: 404 });
+    const statusMap = {
+      verify: "verified",
+      convert: "converted",
+      refer: "referred",
+      out_of_scope: "out_of_scope",
+      fix: "fixed",
+    };
+    const nextStatus = statusMap[action] || action;
+    item.status = nextStatus;
+    if (String(notes || "").trim()) item.triage_notes = String(notes).trim();
+    if (operation_id) item.converted_operation_id = operation_id;
+    return { data: { ...item }, message: `Hazard marked as ${nextStatus}.` };
+  };
+
+  if (isMockMode()) return updateLocal();
+  try {
+    return await apiRequest(`/api/admin/hazards/${id}/triage`, {
+      method: "POST",
+      body: { action, notes: String(notes || "").trim() || null, operation_id },
+    });
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) {
+      return { ...updateLocal(), source: "fallback" };
+    }
+    throw err;
+  }
+}
+
+export async function getCommunityMap() {
+  const buildFallback = () => {
+    const zoneCoords = new Map(DEFAULT_ZONES.map((z) => [z.code, z]));
+    const activeOps = mockOperations
+      .filter((op) => !op.archived_at && op.status === "scheduled")
+      .map(hydrateMockOperation)
+      .filter((op) => op.display_status === "ongoing" || op.display_status === "scheduled");
+
+    const pins = [];
+    activeOps.forEach((op, idx) => {
+      const z = zoneCoords.get(op.zone_code) || DEFAULT_ZONES[idx % DEFAULT_ZONES.length];
+      pins.push({
+        id: `op-${op.id}`,
+        kind: op.display_status === "ongoing" ? "ongoing_operation" : "scheduled_operation",
+        title: op.title,
+        subtitle: `${op.location} · ${op.signed_up_count}/${op.volunteer_slots} slots`,
+        status: op.display_status,
+        hazard_type: op.hazard_type || "flood",
+        zone_code: z.code,
+        zone_name: z.name,
+        lat: z.lat + idx * 0.00025,
+        lng: z.lng + idx * 0.00025,
+      });
+    });
+
+    mockHazards
+      .filter((h) => h.status === "reported" || h.status === "verified")
+      .forEach((h, idx) => {
+        const z = zoneCoords.get(h.zone_code) || DEFAULT_ZONES[0];
+        pins.push({
+          id: `hazard-${h.id}`,
+          kind: "urgent_hazard",
+          title: h.title,
+          subtitle: `${h.location} · +${h.upvotes_count || 0} upvotes (${h.status})`,
+          status: h.status,
+          hazard_type: h.hazard_type || "flood",
+          zone_code: z.code,
+          zone_name: z.name,
+          lat: z.lat - 0.0003 * (idx + 1),
+          lng: z.lng + 0.0002 * (idx + 1),
+        });
+      });
+
+    (mockCommunityItems ? mockEvacuationCenters : []).forEach((center, idx) => {
+      const z = DEFAULT_ZONES[(idx + 5) % DEFAULT_ZONES.length];
+      pins.push({
+        id: `center-${center.id}`,
+        kind: "evacuation_center",
+        title: center.name,
+        subtitle: center.address,
+        status: center.status || "open",
+        zone_code: z.code,
+        zone_name: z.name,
+        lat: z.lat + 0.00035 * (idx + 1),
+        lng: z.lng - 0.00025 * (idx + 1),
+      });
+    });
+
+    return {
+      data: {
+        center: { lat: 14.6144, lng: 121.0884, zoom: 16 },
+        zones: DEFAULT_ZONES,
+        pins,
+      },
+      message: "OK",
+    };
+  };
+
+  if (isMockMode()) return buildFallback();
+  try {
+    return await apiRequest("/api/community/map");
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) {
+      return { ...buildFallback(), source: "fallback" };
+    }
+    throw err;
+  }
+}
+
+export async function getNotifications() {
+  if (isMockMode()) {
+    const list = mockNotifications.map((n) => ({ ...n }));
+    return {
+      data: list,
+      meta: { unread_count: list.filter((n) => !n.is_read).length },
+      message: "OK",
+    };
+  }
+  try {
+    return await apiRequest("/api/notifications");
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) {
+      const list = mockNotifications.map((n) => ({ ...n }));
+      return {
+        data: list,
+        meta: { unread_count: list.filter((n) => !n.is_read).length },
+        source: "fallback",
+        message: "OK",
+      };
+    }
+    throw err;
+  }
+}
+
+export async function markNotificationRead(id) {
+  const localMark = () => {
+    mockNotifications = mockNotifications.map((n) =>
+      String(n.id) === String(id) ? { ...n, is_read: true } : n,
+    );
+    return { data: { id, is_read: true }, message: "OK" };
+  };
+  if (isMockMode()) return localMark();
+  try {
+    return await apiRequest(`/api/notifications/${id}/read`, { method: "POST" });
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) return localMark();
+    throw err;
+  }
+}
+
+export async function markAllNotificationsRead() {
+  const localMarkAll = () => {
+    mockNotifications = mockNotifications.map((n) => ({ ...n, is_read: true }));
+    return { message: "All notifications marked as read." };
+  };
+  if (isMockMode()) return localMarkAll();
+  try {
+    return await apiRequest("/api/notifications/read-all", { method: "POST" });
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) return localMarkAll();
+    throw err;
+  }
 }
 
 export async function getSignups(operationId, params = {}) {

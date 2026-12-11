@@ -614,8 +614,18 @@
   resize: vertical;
 }
 
+.textareaInvalid {
+  border-color: var(--color-danger);
+}
+
+.cancelReasonNote {
+  margin: 6px 0 0;
+  color: var(--color-danger-banner-text);
+  font-size: var(--font-size-xs);
+}
+
 .fieldError {
-  color: #dc2626;
+  color: var(--color-danger);
   font-size: var(--font-size-xs);
   font-weight: 600;
 }

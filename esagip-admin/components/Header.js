@@ -8,8 +8,9 @@ import Button from "@/components/Button";
 import Icon from "@/components/Icon";
 import Modal from "@/components/Modal";
 import { FONT_SCALES, useTheme } from "@/components/ThemeProvider";
+import { getNotifications, markAllNotificationsRead, markNotificationRead } from "@/lib/api";
 import { setAuthNotice } from "@/lib/auth";
-import { getInitials } from "@/lib/rbac";
+import { formatDateTime, getInitials } from "@/lib/rbac";
 import styles from "./Header.module.css";
 
 const titles = {
@@ -34,6 +35,10 @@ export default function Header() {
   const initials = getInitials(user?.name || "Admin");
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [logoutSaving, setLogoutSaving] = useState(false);
   const [logoutAllOpen, setLogoutAllOpen] = useState(false);
@@ -41,14 +46,43 @@ export default function Header() {
   const menuRef = useRef(null);
 
   useEffect(() => {
-    if (!menuOpen) return undefined;
+    let active = true;
+    async function loadNotifications() {
+      try {
+        const res = await getNotifications();
+        if (!active) return;
+        const rows = Array.isArray(res?.data) ? res.data : [];
+        setNotifications(rows);
+        setUnreadCount(
+          typeof res?.meta?.unread_count === "number"
+            ? res.meta.unread_count
+            : rows.filter((item) => !item.is_read).length,
+        );
+      } catch {
+        // Keep header resilient if notification endpoint is offline.
+      }
+    }
+    loadNotifications();
+    const timer = setInterval(loadNotifications, 45000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen && !notifOpen) return undefined;
     function handleOutsideClick(event) {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
         setMenuOpen(false);
+        setNotifOpen(false);
       }
     }
     function handleKeyDown(event) {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        setNotifOpen(false);
+      }
     }
     document.addEventListener("mousedown", handleOutsideClick);
     document.addEventListener("keydown", handleKeyDown);
@@ -56,7 +90,49 @@ export default function Header() {
       document.removeEventListener("mousedown", handleOutsideClick);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [menuOpen]);
+  }, [menuOpen, notifOpen]);
+
+  async function toggleNotifPopover() {
+    const next = !notifOpen;
+    setMenuOpen(false);
+    setNotifOpen(next);
+    if (next) {
+      setNotifLoading(true);
+      try {
+        const res = await getNotifications();
+        const rows = Array.isArray(res?.data) ? res.data : [];
+        setNotifications(rows);
+        setUnreadCount(
+          typeof res?.meta?.unread_count === "number"
+            ? res.meta.unread_count
+            : rows.filter((item) => !item.is_read).length,
+        );
+      } catch {
+        // Leave existing cached notification list intact.
+      } finally {
+        setNotifLoading(false);
+      }
+    }
+  }
+
+  async function handleNotificationClick(item) {
+    if (!item) return;
+    if (!item.is_read) {
+      setNotifications((prev) => prev.map((n) => (n.id === item.id ? { ...n, is_read: true } : n)));
+      setUnreadCount((c) => Math.max(0, c - 1));
+      markNotificationRead(item.id).catch(() => {});
+    }
+    setNotifOpen(false);
+    if (item.href) {
+      router.push(item.href);
+    }
+  }
+
+  async function handleMarkAllRead() {
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    setUnreadCount(0);
+    await markAllNotificationsRead().catch(() => {});
+  }
 
   function requestSignOut() {
     setMenuOpen(false);
@@ -131,10 +207,69 @@ export default function Header() {
             </button>
           </div>
 
+          <div className={styles.notifWrap}>
+            <button
+              type="button"
+              className={styles.notifBtn}
+              onClick={toggleNotifPopover}
+              aria-expanded={notifOpen}
+              aria-haspopup="dialog"
+              aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
+              title="Notifications"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
+              {unreadCount > 0 && (
+                <span className={styles.notifBadge}>{unreadCount > 99 ? "99+" : unreadCount}</span>
+              )}
+            </button>
+
+            {notifOpen && (
+              <div className={styles.notifPopover} role="dialog" aria-label="In-app notifications">
+                <div className={styles.notifHeader}>
+                  <strong>Notifications</strong>
+                  {unreadCount > 0 && (
+                    <button type="button" className={styles.notifMarkAllBtn} onClick={handleMarkAllRead}>
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+                <div className={styles.notifList}>
+                  {notifLoading && notifications.length === 0 ? (
+                    <p className={styles.notifEmpty}>Loading alerts…</p>
+                  ) : notifications.length === 0 ? (
+                    <p className={styles.notifEmpty}>All caught up — no unread notifications.</p>
+                  ) : (
+                    notifications.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`${styles.notifItem} ${!item.is_read ? styles.notifItemUnread : ""}`.trim()}
+                        onClick={() => handleNotificationClick(item)}
+                      >
+                        <div className={styles.notifItemTop}>
+                          <strong>{item.title}</strong>
+                          {!item.is_read && <span className={styles.unreadDot} aria-label="Unread" />}
+                        </div>
+                        {item.body && <p>{item.body}</p>}
+                        {item.created_at && <small>{formatDateTime(item.created_at)}</small>}
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             className={styles.profileBtn}
-            onClick={() => setMenuOpen((prev) => !prev)}
+            onClick={() => {
+              setNotifOpen(false);
+              setMenuOpen((prev) => !prev);
+            }}
             aria-expanded={menuOpen}
             aria-haspopup="menu"
             title={user ? `${user.name} (${user.role})` : "Administrator"}

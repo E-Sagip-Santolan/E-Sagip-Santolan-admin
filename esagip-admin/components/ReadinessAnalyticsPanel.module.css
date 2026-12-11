@@ -1,0 +1,211 @@
+.loadingText {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.topStrip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.statBox {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+}
+
+.statBox span {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.statBox strong {
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.statBox small {
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+}
+
+.mainGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.chartCard {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.chartHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--font-size-xs);
+}
+
+.legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-text-secondary);
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.floodDot,
+.fireDot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+}
+
+.floodDot {
+  background: var(--color-primary);
+}
+
+.fireDot {
+  background: var(--color-danger);
+}
+
+.barsWrap {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+  height: 128px;
+  padding-top: 8px;
+}
+
+.barGroup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+}
+
+.barGroup small {
+  color: var(--color-text-muted);
+  font-size: 0.64rem;
+}
+
+.barPair {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  flex: 1;
+}
+
+.bar {
+  width: 7px;
+  border-radius: 4px 4px 0 0;
+  transition: height 180ms ease;
+}
+
+.floodBar {
+  background: var(--color-primary);
+}
+
+.fireBar {
+  background: var(--color-danger);
+}
+
+.alertsCol {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.subBlock {
+  display: grid;
+  gap: 8px;
+}
+
+.subBlock > strong {
+  font-size: var(--font-size-xs);
+  color: var(--color-text);
+}
+
+.alertList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alertItem {
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-xs);
+}
+
+.alertItem strong {
+  display: block;
+}
+
+.alertItem p {
+  margin: 3px 0 0;
+  color: var(--color-text-secondary);
+  line-height: 1.4;
+}
+
+.alertWarn {
+  border-color: var(--color-warning-banner-border);
+  background: var(--color-warning-banner-bg);
+  color: var(--color-warning-banner-text);
+}
+
+.alertInfo {
+  border-color: var(--color-info-border);
+  background: var(--color-info-soft);
+  color: var(--color-text);
+}
+
+.gapList {
+  display: grid;
+  gap: 6px;
+}
+
+.gapRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  font-size: var(--font-size-xs);
+}
+
+@media (max-width: 900px) {
+  .topStrip,
+  .mainGrid {
+    grid-template-columns: 1fr;
+  }
+}

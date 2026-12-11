@@ -6,9 +6,9 @@ import Badge from "@/components/Badge";
 import Button from "@/components/Button";
 import Card from "@/components/Card";
 import Icon from "@/components/Icon";
-import Input from "@/components/Input";
 import LoadingBar from "@/components/LoadingBar";
 import Modal from "@/components/Modal";
+import OperationFormFields from "@/components/OperationFormFields";
 import ScanPaperOperationPanel, { toManilaDatetimeLocal } from "@/components/ScanPaperOperationPanel";
 import Select from "@/components/Select";
 import { OperationCardSkeleton } from "@/components/Skeleton";
@@ -24,6 +24,7 @@ import {
   getOperations,
   getSignups,
   getSkills,
+  getZones,
   isAbortError,
   removeSignup,
   unarchiveOperation,
@@ -31,11 +32,22 @@ import {
 } from "@/lib/api";
 import { can } from "@/lib/auth";
 import { getCached, invalidateCache, makeCacheKey, setCached } from "@/lib/cache";
+import {
+  DEFAULT_ZONES,
+  HAZARD_TYPE_OPTIONS,
+  applyExtractedOperationToForm,
+  buildEditOperationForm,
+  buildFreshOperationForm,
+  buildOperationPayload,
+  getCategoryLabel,
+  getHazardLabel,
+  getZoneLabel,
+  hasOperationStarted,
+  isRetroactiveScheduleEdit,
+  validateOperationForm,
+} from "@/lib/operationsConfig";
 import { formatAvailability, formatDateTime, getInitials } from "@/lib/rbac";
 import styles from "./page.module.css";
-
-const DEFAULT_SAFETY_REMINDER =
-  "Wear appropriate protective gear, bring drinking water, and follow Barangay Santolan BDRRMC coordinator instructions at all times.";
 
 const STATUS_TABS = [
   { value: "", label: "All (Priority)" },
@@ -72,21 +84,6 @@ function statusLabel(status) {
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
-function toDatetimeLocal(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function defaultStartEnd() {
-  const start = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  start.setMinutes(0, 0, 0);
-  const end = new Date(start.getTime() + 4 * 60 * 60 * 1000);
-  return { starts_at: toDatetimeLocal(start.toISOString()), ends_at: toDatetimeLocal(end.toISOString()) };
-}
-
 function formatScheduleRange(startsAt, endsAt) {
   if (!startsAt) return "—";
   const startStr = formatDateTime(startsAt);
@@ -107,6 +104,7 @@ export default function OperationsPage() {
   const [operations, setOperations] = useState([]);
   const [meta, setMeta] = useState({ page: 1, per_page: 10, total: 0, last_page: 1 });
   const [skills, setSkills] = useState([]);
+  const [zones, setZones] = useState(DEFAULT_ZONES);
   const [loading, setLoading] = useState(true);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [error, setError] = useState("");
@@ -117,6 +115,7 @@ export default function OperationsPage() {
 
   // Filters
   const [statusFilter, setStatusFilter] = useState("");
+  const [hazardFilter, setHazardFilter] = useState("");
   const [skillFilter, setSkillFilter] = useState("");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -125,24 +124,18 @@ export default function OperationsPage() {
   // Create / Edit Modal
   const [formOpen, setFormOpen] = useState(false);
   const [editingOp, setEditingOp] = useState(null);
+  const [initialStartsAt, setInitialStartsAt] = useState("");
   const [formLoadingDetail, setFormLoadingDetail] = useState(false);
-  const [formState, setFormState] = useState({
-    title: "",
-    description: "",
-    location: "",
-    starts_at: "",
-    ends_at: "",
-    volunteer_slots: "20",
-    safety_reminder: DEFAULT_SAFETY_REMINDER,
-    skills: [],
-  });
+  const [formState, setFormState] = useState(() => buildFreshOperationForm({ defaultSlots: "25" }));
   const [formErrors, setFormErrors] = useState({});
   const [formErrorMsg, setFormErrorMsg] = useState("");
   const [formSaving, setFormSaving] = useState(false);
 
   // Complete / Cancel Confirmation Modal
-  const [confirmAction, setConfirmAction] = useState(null); // { type: "complete" | "cancel", operation }
+  const [confirmAction, setConfirmAction] = useState(null); // { type: "complete" | "cancel" | "archive" | "unarchive", operation }
   const [confirmPendingAttendance, setConfirmPendingAttendance] = useState({ loading: false, count: null });
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelReasonError, setCancelReasonError] = useState("");
   const [confirmSaving, setConfirmSaving] = useState(false);
   const [confirmError, setConfirmError] = useState("");
 
@@ -161,6 +154,11 @@ export default function OperationsPage() {
     getSkills()
       .then((res) => {
         if (active && Array.isArray(res?.data)) setSkills(res.data);
+      })
+      .catch(() => {});
+    getZones()
+      .then((res) => {
+        if (active && Array.isArray(res?.data) && res.data.length > 0) setZones(res.data);
       })
       .catch(() => {});
     return () => {
@@ -201,6 +199,7 @@ export default function OperationsPage() {
     const queryParams = {
       status: isArchivedTab ? "" : statusFilter,
       archived: isArchivedTab ? "true" : undefined,
+      hazard_type: hazardFilter,
       skill: skillFilter,
       search: debouncedSearch,
       page,
@@ -242,7 +241,7 @@ export default function OperationsPage() {
       active = false;
       controller.abort();
     };
-  }, [statusFilter, skillFilter, debouncedSearch, page, reloadTick]);
+  }, [statusFilter, hazardFilter, skillFilter, debouncedSearch, page, reloadTick]);
 
   async function handleCopyCode(key, code) {
     if (!code) return;
@@ -262,11 +261,12 @@ export default function OperationsPage() {
     }
   }
 
-  const hasActiveFilters = Boolean(statusFilter || skillFilter || search.trim());
+  const hasActiveFilters = Boolean(statusFilter || hazardFilter || skillFilter || search.trim());
 
   function handleClearFilters() {
     setLoading(true);
     setStatusFilter("");
+    setHazardFilter("");
     setSkillFilter("");
     setSearch("");
     setDebouncedSearch("");
@@ -274,18 +274,9 @@ export default function OperationsPage() {
   }
 
   function openCreateModal() {
-    const defaults = defaultStartEnd();
     setEditingOp(null);
-    setFormState({
-      title: "",
-      description: "",
-      location: "",
-      starts_at: defaults.starts_at,
-      ends_at: defaults.ends_at,
-      volunteer_slots: "25",
-      safety_reminder: DEFAULT_SAFETY_REMINDER,
-      skills: [],
-    });
+    setInitialStartsAt("");
+    setFormState(buildFreshOperationForm({ defaultSlots: "25" }));
     setFormErrors({});
     setFormErrorMsg("");
     setFormLoadingDetail(false);
@@ -293,19 +284,12 @@ export default function OperationsPage() {
   }
 
   async function openEditModal(op) {
+    const initialForm = buildEditOperationForm(op);
     setEditingOp(op);
+    setInitialStartsAt(initialForm.starts_at);
     setFormErrors({});
     setFormErrorMsg("");
-    setFormState({
-      title: op.title || "",
-      description: op.description || "",
-      location: op.location || "",
-      starts_at: toDatetimeLocal(op.starts_at),
-      ends_at: toDatetimeLocal(op.ends_at),
-      volunteer_slots: String(op.volunteer_slots ?? 10),
-      safety_reminder: op.safety_reminder || DEFAULT_SAFETY_REMINDER,
-      skills: (op.skills || []).map((s) => s.id),
-    });
+    setFormState(initialForm);
     setFormOpen(true);
 
     // Fetch full operation details (including safety_reminder) from GET /api/operations/{id}
@@ -314,17 +298,10 @@ export default function OperationsPage() {
       const detail = await getOperation(op.id);
       if (detail?.data) {
         const d = detail.data;
+        const hydratedForm = buildEditOperationForm(d);
         setEditingOp(d);
-        setFormState({
-          title: d.title || "",
-          description: d.description || "",
-          location: d.location || "",
-          starts_at: toDatetimeLocal(d.starts_at),
-          ends_at: toDatetimeLocal(d.ends_at),
-          volunteer_slots: String(d.volunteer_slots ?? 10),
-          safety_reminder: d.safety_reminder || DEFAULT_SAFETY_REMINDER,
-          skills: (d.skills || []).map((s) => s.id),
-        });
+        setInitialStartsAt(hydratedForm.starts_at);
+        setFormState(hydratedForm);
       }
     } catch {
       // Keep prefilled list values if detail fetch fails
@@ -348,39 +325,15 @@ export default function OperationsPage() {
     setFormErrors({});
     setFormErrorMsg("");
 
-    const errors = {};
-    if (!formState.title.trim()) errors.title = "Operation title is required.";
-    if (!formState.location.trim()) errors.location = "Location is required.";
-    if (!formState.starts_at) errors.starts_at = "Start date and time is required.";
-    if (!formState.ends_at) errors.ends_at = "End date and time is required.";
-    else if (formState.starts_at && new Date(formState.ends_at).getTime() <= new Date(formState.starts_at).getTime()) {
-      errors.ends_at = "End time must be after start time.";
-    }
-    const slots = Number(formState.volunteer_slots);
-    if (!Number.isInteger(slots) || slots < 1 || slots > 500) {
-      errors.volunteer_slots = "Enter a whole number between 1 and 500.";
-    } else if (editingOp && slots < (editingOp.signed_up_count || 0)) {
-      errors.volunteer_slots = `Cannot be lower than current sign-ups (${editingOp.signed_up_count}).`;
-    }
-    if (!formState.safety_reminder.trim()) {
-      errors.safety_reminder = "Safety reminder is required for volunteer sign-ups.";
-    }
-
+    const { errors, slots } = validateOperationForm(formState, { editingOp, initialStartsAt });
     if (Object.keys(errors).length) {
       setFormErrors(errors);
       return;
     }
 
-    const payload = {
-      title: formState.title.trim(),
-      description: formState.description.trim() || null,
-      location: formState.location.trim(),
-      starts_at: new Date(formState.starts_at).toISOString(),
-      ends_at: new Date(formState.ends_at).toISOString(),
-      volunteer_slots: slots,
-      safety_reminder: formState.safety_reminder.trim(),
-      skills: formState.skills,
-    };
+    const payload = buildOperationPayload(formState, slots, {
+      includeLateReason: isRetroactiveScheduleEdit(formState, { editingOp, initialStartsAt }),
+    });
 
     setFormSaving(true);
     try {
@@ -436,15 +389,28 @@ export default function OperationsPage() {
 
   async function handleConfirmStatusAction() {
     if (!confirmAction) return;
+    if (confirmAction.type === "cancel") {
+      const trimmedReason = cancelReason.trim();
+      if (!trimmedReason) {
+        setCancelReasonError("Please provide a reason for cancelling this operation.");
+        return;
+      }
+      if (trimmedReason.length < 5) {
+        setCancelReasonError("Cancellation reason must be at least 5 characters.");
+        return;
+      }
+    }
+
     setConfirmSaving(true);
     setConfirmError("");
+    setCancelReasonError("");
     try {
       let msg = "";
       if (confirmAction.type === "complete") {
         await completeOperation(confirmAction.operation.id);
         msg = `Marked "${confirmAction.operation.title}" as completed.`;
       } else if (confirmAction.type === "cancel") {
-        await cancelOperation(confirmAction.operation.id);
+        await cancelOperation(confirmAction.operation.id, { reason: cancelReason.trim() });
         msg = `Cancelled "${confirmAction.operation.title}".`;
       } else if (confirmAction.type === "archive") {
         await archiveOperation(confirmAction.operation.id);
@@ -457,6 +423,8 @@ export default function OperationsPage() {
       setNotice(msg);
       showToast({ message: msg, variant: "success" });
       setConfirmAction(null);
+      setCancelReason("");
+      setCancelReasonError("");
       setLoading(true);
       setReloadTick((t) => t + 1);
     } catch (err) {
@@ -782,6 +750,16 @@ export default function OperationsPage() {
               }}
             />
             <Select
+              aria-label="Filter by hazard type"
+              options={[{ value: "", label: "All hazards" }, ...HAZARD_TYPE_OPTIONS]}
+              value={hazardFilter}
+              onChange={(event) => {
+                setLoading(true);
+                setHazardFilter(event.target.value);
+                setPage(1);
+              }}
+            />
+            <Select
               aria-label="Filter by required skill"
               options={skillOptions}
               value={skillFilter}
@@ -827,6 +805,7 @@ export default function OperationsPage() {
                 op.status === "scheduled" &&
                 displayStatus !== "completed" &&
                 displayStatus !== "cancelled";
+              const operationHasStarted = hasOperationStarted(op);
               const canArchive =
                 !isArchived && (displayStatus === "completed" || displayStatus === "cancelled");
               const showCardCheckinCode =
@@ -844,6 +823,14 @@ export default function OperationsPage() {
                     <div className={styles.opTitleGroup}>
                       <div className={styles.opBadges}>
                         <Badge variant={statusVariant(displayStatus)}>{statusLabel(displayStatus)}</Badge>
+                        {op.hazard_type && (
+                          <Badge variant={op.hazard_type === "fire" ? "danger" : "primary"}>
+                            {getHazardLabel(op.hazard_type)}
+                          </Badge>
+                        )}
+                        {op.category && (
+                          <Badge variant="neutral">{getCategoryLabel(op.category, op.hazard_type)}</Badge>
+                        )}
                         {isArchived && <Badge variant="neutral">Archived</Badge>}
                         {op.is_full && !isArchived && displayStatus !== "completed" && displayStatus !== "cancelled" && (
                           <Badge variant="danger">Full</Badge>
@@ -851,6 +838,11 @@ export default function OperationsPage() {
                       </div>
                       <h2>{op.title}</h2>
                       {op.description && <p className={styles.opDescription}>{op.description}</p>}
+                      {displayStatus === "cancelled" && op.cancellation_reason && (
+                        <p className={styles.cancelReasonNote}>
+                          <strong>Cancellation reason:</strong> {op.cancellation_reason}
+                        </p>
+                      )}
                     </div>
 
                     <div className={styles.slotBox}>
@@ -877,7 +869,7 @@ export default function OperationsPage() {
                         <path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Z" />
                         <circle cx="12" cy="11" r="2.2" />
                       </svg>
-                      {op.location}
+                      {op.zone_code ? `${op.location} · ${getZoneLabel(op.zone_code, zones)}` : op.location}
                     </span>
                     <span className={styles.metaItem}>
                       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -933,8 +925,16 @@ export default function OperationsPage() {
                           <Button
                             size="small"
                             variant="success"
+                            disabled={!operationHasStarted}
+                            title={
+                              operationHasStarted
+                                ? undefined
+                                : "Cannot complete an operation before its scheduled start time"
+                            }
                             onClick={() => {
                               setConfirmError("");
+                              setCancelReason("");
+                              setCancelReasonError("");
                               setConfirmAction({ type: "complete", operation: op });
                               if (canCheckAttendance) {
                                 setConfirmPendingAttendance({ loading: true, count: null });
@@ -963,6 +963,8 @@ export default function OperationsPage() {
                             variant="danger"
                             onClick={() => {
                               setConfirmError("");
+                              setCancelReason("");
+                              setCancelReasonError("");
                               setConfirmAction({ type: "cancel", operation: op });
                             }}
                           >
@@ -1078,35 +1080,7 @@ export default function OperationsPage() {
               disabled={formSaving}
               onExtracted={(extracted) => {
                 setFormState((prev) => {
-                  const next = {
-                    ...prev,
-                    title: extracted.title ?? prev.title,
-                    description: extracted.description ?? prev.description,
-                    location: extracted.location ?? prev.location,
-                    starts_at: extracted.starts_at
-                      ? toManilaDatetimeLocal(extracted.starts_at) || prev.starts_at
-                      : prev.starts_at,
-                    ends_at: extracted.ends_at
-                      ? toManilaDatetimeLocal(extracted.ends_at) || prev.ends_at
-                      : prev.ends_at,
-                    volunteer_slots:
-                      extracted.volunteer_slots !== null && extracted.volunteer_slots !== undefined
-                        ? String(extracted.volunteer_slots)
-                        : prev.volunteer_slots,
-                    safety_reminder: extracted.safety_reminder ?? prev.safety_reminder,
-                    skills: Array.isArray(extracted.skills)
-                      ? extracted.skills.map(Number).filter((id) => Number.isInteger(id))
-                      : prev.skills,
-                  };
-                  const missing = {};
-                  if (!String(next.title || "").trim()) missing.title = "Please enter the operation title.";
-                  if (!String(next.location || "").trim()) missing.location = "Please enter the location.";
-                  if (!next.starts_at) missing.starts_at = "Please verify the start date and time.";
-                  if (!next.ends_at) missing.ends_at = "Please verify the end date and time.";
-                  if (!next.volunteer_slots) missing.volunteer_slots = "Please verify volunteer slots.";
-                  if (!String(next.safety_reminder || "").trim()) {
-                    missing.safety_reminder = "Please verify the safety reminder.";
-                  }
+                  const { next, missing } = applyExtractedOperationToForm(prev, extracted, toManilaDatetimeLocal);
                   setFormErrors(missing);
                   return next;
                 });
@@ -1114,114 +1088,17 @@ export default function OperationsPage() {
             />
           )}
 
-          <div className={styles.twoCol}>
-            <Input
-              label="Operation title"
-              placeholder="Flood Relief Distribution"
-              value={formState.title}
-              onChange={(event) => setFormState((prev) => ({ ...prev, title: event.target.value }))}
-              error={formErrors.title}
-            />
-            <Input
-              label="Location"
-              placeholder="Santolan Covered Court"
-              value={formState.location}
-              onChange={(event) => setFormState((prev) => ({ ...prev, location: event.target.value }))}
-              error={formErrors.location}
-            />
-          </div>
-
-          <div className={styles.fieldGroup}>
-            <label className={styles.fieldLabel} htmlFor="op-description">
-              Description (optional)
-            </label>
-            <textarea
-              id="op-description"
-              className={styles.textarea}
-              rows={2}
-              maxLength={2000}
-              placeholder="Brief overview of tasks, assembly area, and items to bring…"
-              value={formState.description}
-              onChange={(event) => setFormState((prev) => ({ ...prev, description: event.target.value }))}
-            />
-            {formErrors.description && <span className={styles.fieldError}>{formErrors.description}</span>}
-          </div>
-
-          <div className={styles.threeCol}>
-            <Input
-              label="Starts at"
-              type="datetime-local"
-              value={formState.starts_at}
-              onChange={(event) => setFormState((prev) => ({ ...prev, starts_at: event.target.value }))}
-              error={formErrors.starts_at}
-            />
-            <Input
-              label="Ends at"
-              type="datetime-local"
-              value={formState.ends_at}
-              onChange={(event) => setFormState((prev) => ({ ...prev, ends_at: event.target.value }))}
-              error={formErrors.ends_at}
-            />
-            <div>
-              <Input
-                label="Volunteer slots"
-                type="number"
-                min={editingOp?.signed_up_count || 1}
-                max={500}
-                value={formState.volunteer_slots}
-                onChange={(event) => setFormState((prev) => ({ ...prev, volunteer_slots: event.target.value }))}
-                error={formErrors.volunteer_slots}
-              />
-              {editingOp && (
-                <p className={styles.helperText}>
-                  Current sign-ups: {editingOp.signed_up_count ?? 0} (minimum allowed)
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className={styles.fieldGroup}>
-            <label className={styles.fieldLabel} htmlFor="op-safety">
-              Safety reminder (required — volunteers must acknowledge before joining)
-            </label>
-            <textarea
-              id="op-safety"
-              className={styles.textarea}
-              rows={2}
-              maxLength={2000}
-              placeholder="Safety gear, assembly rules, and coordinator instructions…"
-              value={formState.safety_reminder}
-              onChange={(event) => setFormState((prev) => ({ ...prev, safety_reminder: event.target.value }))}
-            />
-            {formErrors.safety_reminder && (
-              <span className={styles.fieldError}>{formErrors.safety_reminder}</span>
-            )}
-          </div>
-
-          <div className={styles.skillBox}>
-            <div className={styles.skillBoxHeader}>
-              <h4>Required skills (optional)</h4>
-              <span>{formState.skills.length} selected</span>
-            </div>
-            <div className={styles.skillCheckGrid}>
-              {skills.map((skill) => {
-                const checked = formState.skills.includes(skill.id);
-                return (
-                  <label
-                    key={skill.id}
-                    className={`${styles.skillCheckItem} ${checked ? styles.skillCheckItemChecked : ""}`.trim()}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleSkill(skill.id)}
-                    />
-                    <span>{skill.name}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
+          <OperationFormFields
+            idPrefix="op"
+            formState={formState}
+            setFormState={setFormState}
+            formErrors={formErrors}
+            skills={skills}
+            zones={zones}
+            editingOp={editingOp}
+            initialStartsAt={initialStartsAt}
+            onToggleSkill={toggleSkill}
+          />
 
           <div className={styles.modalActions}>
             <Button variant="secondary" disabled={formSaving} onClick={() => setFormOpen(false)}>
@@ -1300,6 +1177,27 @@ export default function OperationsPage() {
                     Completing this operation marks any signed-up volunteers with no attendance record as absent.
                   </p>
                 )}
+              </div>
+            )}
+
+            {confirmAction.type === "cancel" && (
+              <div className={styles.fieldGroup}>
+                <label className={styles.fieldLabel} htmlFor="op-cancel-reason">
+                  Reason for cancellation (required)
+                </label>
+                <textarea
+                  id="op-cancel-reason"
+                  className={`${styles.textarea} ${cancelReasonError ? styles.textareaInvalid : ""}`.trim()}
+                  rows={2}
+                  maxLength={500}
+                  placeholder="e.g., Severe weather warning; rescheduling recovery drive after water subsides."
+                  value={cancelReason}
+                  onChange={(event) => {
+                    setCancelReason(event.target.value);
+                    if (cancelReasonError) setCancelReasonError("");
+                  }}
+                />
+                {cancelReasonError && <span className={styles.fieldError}>{cancelReasonError}</span>}
               </div>
             )}
 

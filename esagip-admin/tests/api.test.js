@@ -415,3 +415,66 @@ test("Operations AI Scan Paper Form (Beta) matches POST /api/operations/scan-pap
     "Dashboard CreateOperationQuickModal must render ScanPaperOperationPanel",
   );
 });
+
+test("Day 1 operation controls, Leaflet dependency, and audit guardrails", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
+  assert.ok(pkg.dependencies && pkg.dependencies.leaflet, "Expected leaflet in package.json dependencies");
+
+  const config = await import("../lib/operationsConfig.js");
+  assert.deepEqual(
+    config.HAZARD_TYPE_OPTIONS.map((item) => item.value),
+    ["flood", "fire"],
+  );
+  assert.ok(config.getCategoryOptionsForHazard("flood").some((c) => c.value === "post_flood_drainage_clearing"));
+  assert.ok(config.getCategoryOptionsForHazard("fire").some((c) => c.value === "post_fire_debris_clearing"));
+  assert.ok(config.DEFAULT_ZONES.length >= 5);
+
+  const normalized = config.normalizeZone({ zone_code: "z1", label: "Zone 1 Custom", latitude: "14.61", longitude: "121.08" });
+  assert.deepEqual(normalized, { code: "z1", name: "Zone 1 Custom", lat: 14.61, lng: 121.08 });
+
+  const nowMs = Date.parse("2026-12-11T10:00:00+08:00");
+  const validForm = config.buildFreshOperationForm({ nowMs });
+  validForm.title = "Drainage Clearing";
+  validForm.location = "Zone 1 Creek";
+  const okResult = config.validateOperationForm(validForm, { nowMs });
+  assert.deepEqual(okResult.errors, {});
+  assert.equal(okResult.slots, 20);
+
+  const invalidForm = {
+    ...validForm,
+    hazard_type: "fire",
+    category: "post_flood_drainage_clearing",
+    volunteer_slots: "-25",
+    starts_at: "2026-12-10T08:00",
+    ends_at: "2026-12-10T07:00",
+  };
+  const badResult = config.validateOperationForm(invalidForm, { nowMs });
+  assert.ok(badResult.errors.category, "Expected category mismatch error");
+  assert.ok(badResult.errors.volunteer_slots, "Expected negative slots error");
+  assert.ok(badResult.errors.starts_at, "Expected past start date error");
+  assert.ok(badResult.errors.ends_at, "Expected end-before-start error");
+
+  assert.equal(
+    config.hasOperationStarted({ status: "scheduled", display_status: "scheduled", starts_at: "2026-12-12T08:00:00+08:00" }, nowMs),
+    false,
+  );
+  assert.equal(
+    config.hasOperationStarted({ status: "scheduled", display_status: "ongoing", starts_at: "2026-12-11T08:00:00+08:00" }, nowMs),
+    true,
+  );
+
+  const apiSource = fs.readFileSync(path.join(__dirname, "..", "lib", "api.js"), "utf8");
+  assert.ok(apiSource.includes("export async function getZones()"));
+  assert.ok(apiSource.includes("/api/zones"));
+  assert.ok(apiSource.includes("cancellation_reason"));
+
+  const opsSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "operations", "page.js"), "utf8");
+  assert.ok(opsSource.includes("OperationFormFields"));
+  assert.ok(opsSource.includes("Reason for cancellation (required)"));
+  assert.ok(opsSource.includes("disabled={!operationHasStarted}"));
+
+  const quickSource = fs.readFileSync(path.join(__dirname, "..", "components", "DashboardQuickModals.js"), "utf8");
+  assert.ok(quickSource.includes("OperationFormFields"));
+});

@@ -18,6 +18,7 @@ import {
   updateSessionUser,
 } from "@/lib/auth";
 import { ALL_PERMISSION_KEYS, validatePassword } from "@/lib/rbac";
+import { DEFAULT_ZONES, normalizeZone } from "@/lib/operationsConfig";
 
 let mockVolunteers = [
   ...mockVolunteersSeed.map((item) => ({
@@ -768,9 +769,28 @@ function hydrateMockOperation(op) {
   };
 }
 
+export async function getZones() {
+  if (isMockMode()) {
+    return { data: DEFAULT_ZONES.map((z) => ({ ...z })), message: "OK" };
+  }
+  try {
+    const res = await apiRequest("/api/zones");
+    const rows = Array.isArray(res?.data) ? res.data.map(normalizeZone).filter(Boolean) : [];
+    return {
+      ...res,
+      data: rows.length > 0 ? rows : DEFAULT_ZONES.map((z) => ({ ...z })),
+    };
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) {
+      return { data: DEFAULT_ZONES.map((z) => ({ ...z })), source: "fallback", message: "OK" };
+    }
+    throw err;
+  }
+}
+
 export async function getOperations(params = {}, { signal } = {}) {
   if (isMockMode()) {
-    const { status, skill, search, archived, page = 1, per_page: perPage = 10 } = params;
+    const { status, skill, hazard_type: hazardType, zone_code: zoneCode, search, archived, page = 1, per_page: perPage = 10 } = params;
     const showArchived = archived === true || archived === "true" || archived === 1 || archived === "1";
     let list = mockOperations
       .filter((op) => (showArchived ? Boolean(op.archived_at) : !op.archived_at))
@@ -778,6 +798,12 @@ export async function getOperations(params = {}, { signal } = {}) {
 
     if (status) {
       list = list.filter((op) => op.display_status === status);
+    }
+    if (hazardType) {
+      list = list.filter((op) => op.hazard_type === hazardType);
+    }
+    if (zoneCode) {
+      list = list.filter((op) => op.zone_code === zoneCode);
     }
     if (skill) {
       list = list.filter((op) => (op.skills || []).some((s) => String(s.id) === String(skill)));
@@ -833,6 +859,9 @@ export async function getOperation(id) {
 
 export async function createOperation({
   title,
+  hazard_type = "",
+  category = "",
+  zone_code = "",
   description = "",
   location,
   starts_at,
@@ -869,6 +898,9 @@ export async function createOperation({
     const created = {
       id: nextId,
       title: String(title).trim(),
+      hazard_type: String(hazard_type || "").trim() || null,
+      category: String(category || "").trim() || null,
+      zone_code: String(zone_code || "").trim() || null,
       description: String(description || "").trim() || null,
       location: String(location).trim(),
       starts_at: new Date(starts_at).toISOString(),
@@ -887,18 +919,23 @@ export async function createOperation({
     return { data: hydrateMockOperation(created), message: "Operation created." };
   }
 
+  const body = {
+    title: String(title).trim(),
+    description: String(description || "").trim() || null,
+    location: String(location).trim(),
+    starts_at,
+    ends_at,
+    volunteer_slots: Number(volunteer_slots),
+    safety_reminder: String(safety_reminder).trim(),
+    skills: (skills || []).map(Number),
+  };
+  if (String(hazard_type || "").trim()) body.hazard_type = String(hazard_type).trim();
+  if (String(category || "").trim()) body.category = String(category).trim();
+  if (String(zone_code || "").trim()) body.zone_code = String(zone_code).trim();
+
   return apiRequest("/api/operations", {
     method: "POST",
-    body: {
-      title: String(title).trim(),
-      description: String(description || "").trim() || null,
-      location: String(location).trim(),
-      starts_at,
-      ends_at,
-      volunteer_slots: Number(volunteer_slots),
-      safety_reminder: String(safety_reminder).trim(),
-      skills: (skills || []).map(Number),
-    },
+    body,
   });
 }
 
@@ -1013,6 +1050,12 @@ export async function updateOperation(id, updates) {
     }
 
     if (updates.title !== undefined) op.title = String(updates.title).trim();
+    if (updates.hazard_type !== undefined) op.hazard_type = String(updates.hazard_type || "").trim() || null;
+    if (updates.category !== undefined) op.category = String(updates.category || "").trim() || null;
+    if (updates.zone_code !== undefined) op.zone_code = String(updates.zone_code || "").trim() || null;
+    if (updates.late_encoding_reason !== undefined) {
+      op.late_encoding_reason = String(updates.late_encoding_reason || "").trim() || null;
+    }
     if (updates.description !== undefined) op.description = String(updates.description || "").trim() || null;
     if (updates.location !== undefined) op.location = String(updates.location).trim();
     if (updates.starts_at !== undefined) op.starts_at = new Date(updates.starts_at).toISOString();
@@ -1078,7 +1121,12 @@ export async function completeOperation(id) {
   return apiRequest(`/api/operations/${id}/complete`, { method: "POST" });
 }
 
-export async function cancelOperation(id) {
+export async function cancelOperation(id, payload = {}) {
+  const cleanReason =
+    typeof payload === "string"
+      ? payload.trim()
+      : String(payload?.reason ?? payload?.cancellation_reason ?? "").trim();
+
   if (isMockMode()) {
     const op = mockOperations.find((item) => String(item.id) === String(id));
     if (!op) throw new ApiError("Not found.", { status: 404 });
@@ -1086,13 +1134,17 @@ export async function cancelOperation(id) {
       throw new ApiError("Only scheduled operations can be cancelled.", { status: 409 });
     }
     op.status = "cancelled";
+    if (cleanReason) op.cancellation_reason = cleanReason;
     const hydrated = hydrateMockOperation(op);
     return {
       data: { id: hydrated.id, status: hydrated.status, display_status: hydrated.display_status },
       message: "Operation cancelled.",
     };
   }
-  return apiRequest(`/api/operations/${id}/cancel`, { method: "POST" });
+  return apiRequest(`/api/operations/${id}/cancel`, {
+    method: "POST",
+    ...(cleanReason ? { body: { reason: cleanReason, cancellation_reason: cleanReason } } : {}),
+  });
 }
 
 export async function archiveOperation(id) {

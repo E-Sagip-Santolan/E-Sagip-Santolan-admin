@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import Badge from "@/components/Badge";
 import Button from "@/components/Button";
@@ -25,6 +25,7 @@ import {
   deleteEmergencyContact,
   deleteEvacuationCenter,
   deletePreparednessTip,
+  getActivityLogs,
   getAppHelpEntries,
   getCommunityItems,
   getCommunityMap,
@@ -69,7 +70,43 @@ const TABS = [
   { id: "contacts", label: "Emergency directory", icon: "phone" },
   { id: "tips", label: "Preparedness tips", icon: "shield" },
   { id: "app_help", label: "App help (Guide)", icon: "logs" },
+  { id: "critical_logs", label: "Critical audit & attendance", icon: "logs", requiresAudit: true },
 ];
+
+const CRITICAL_LOG_FILTER_OPTIONS = [
+  { value: "all", label: "All critical events" },
+  { value: "auth", label: "Admin logins & logouts (Attendance)" },
+  { value: "volunteers", label: "Volunteer approvals & rejections" },
+  { value: "operations", label: "Operations created / edited / cancelled" },
+];
+
+function classifyCriticalLog(row) {
+  const action = String(row?.action || "").toLowerCase();
+  const mod = String(row?.module || "").toLowerCase();
+  if (mod === "auth" || action.includes("login") || action.includes("logout")) {
+    return { group: "auth", label: "Admin Attendance", variant: "primary" };
+  }
+  if (mod === "volunteers" || action.includes("approve") || action.includes("reject")) {
+    return {
+      group: "volunteers",
+      label: action.includes("reject") ? "Volunteer Rejected" : "Volunteer Approval",
+      variant: action.includes("reject") ? "danger" : "success",
+    };
+  }
+  if (
+    mod === "operations" ||
+    action.includes("operation") ||
+    action.includes("cancel") ||
+    action.includes("complete")
+  ) {
+    return {
+      group: "operations",
+      label: action.includes("cancel") ? "Operation Cancelled" : "Operation Change",
+      variant: action.includes("cancel") ? "danger" : "warning",
+    };
+  }
+  return null;
+}
 
 const HAZARD_STATUS_FILTER_OPTIONS = [
   { value: "", label: "All hazard reports" },
@@ -224,6 +261,12 @@ export default function CommunityPage() {
   const [triageNoteModal, setTriageNoteModal] = useState(null); // { hazard, action }
   const [triageNotes, setTriageNotes] = useState("");
   const [triageSaving, setTriageSaving] = useState(false);
+
+  // Critical Audit Logs & Admin Attendance Subtab
+  const canViewAuditLogs = can("activity_logs", user);
+  const [criticalLogs, setCriticalLogs] = useState([]);
+  const [criticalLogsLoading, setCriticalLogsLoading] = useState(false);
+  const [criticalCategoryFilter, setCriticalCategoryFilter] = useState("all");
 
   // Item Modal (create/edit)
   const [itemModal, setItemModal] = useState({ open: false, editing: null });
@@ -381,6 +424,42 @@ export default function CommunityPage() {
     }
   }, []);
 
+  const fetchCriticalLogs = useCallback(async () => {
+    if (!canViewAuditLogs) return;
+    setCriticalLogsLoading(true);
+    try {
+      const moduleParam =
+        criticalCategoryFilter === "auth"
+          ? "Auth"
+          : criticalCategoryFilter === "volunteers"
+            ? "Volunteers"
+            : criticalCategoryFilter === "operations"
+              ? "Operations"
+              : "";
+      const res = await getActivityLogs({ module: moduleParam, per_page: 50 });
+      setCriticalLogs(Array.isArray(res?.data) ? res.data : []);
+      setError("");
+    } catch (err) {
+      setError(err?.message || "Unable to load critical audit logs.");
+    } finally {
+      setCriticalLogsLoading(false);
+    }
+  }, [canViewAuditLogs, criticalCategoryFilter]);
+
+  const filteredCriticalLogs = useMemo(() => {
+    return criticalLogs.filter((row) => {
+      const info = classifyCriticalLog(row);
+      if (!info) return false;
+      if (criticalCategoryFilter !== "all" && info.group !== criticalCategoryFilter) return false;
+      return true;
+    });
+  }, [criticalLogs, criticalCategoryFilter]);
+
+  const visibleTabs = useMemo(
+    () => TABS.filter((tab) => !tab.requiresAudit || canViewAuditLogs),
+    [canViewAuditLogs],
+  );
+
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
     const requestedTab = new URLSearchParams(window.location.search).get("tab");
@@ -501,12 +580,32 @@ export default function CommunityPage() {
         } finally {
           if (active) setMapLoading(false);
         }
+      } else if (activeTab === "critical_logs" && canViewAuditLogs) {
+        try {
+          const moduleParam =
+            criticalCategoryFilter === "auth"
+              ? "Auth"
+              : criticalCategoryFilter === "volunteers"
+                ? "Volunteers"
+                : criticalCategoryFilter === "operations"
+                  ? "Operations"
+                  : "";
+          const res = await getActivityLogs({ module: moduleParam, per_page: 50 });
+          if (active) {
+            setCriticalLogs(Array.isArray(res?.data) ? res.data : []);
+            setError("");
+          }
+        } catch (err) {
+          if (active) setError(err?.message || "Unable to load critical audit logs.");
+        } finally {
+          if (active) setCriticalLogsLoading(false);
+        }
       }
     })();
     return () => {
       active = false;
     };
-  }, [hasAccess, activeTab, typeFilter, statusFilter, itemsPage, hazardStatusFilter]);
+  }, [hasAccess, activeTab, typeFilter, statusFilter, itemsPage, hazardStatusFilter, canViewAuditLogs, criticalCategoryFilter]);
 
   if (!hasAccess) {
     return (
@@ -527,6 +626,7 @@ export default function CommunityPage() {
     if (nextTab === "app_help") setHelpLoading(true);
     if (nextTab === "hazards") setHazardsLoading(true);
     if (nextTab === "map") setMapLoading(true);
+    if (nextTab === "critical_logs") setCriticalLogsLoading(true);
   }
 
   // ---- Day 3: Hazard Triage Handlers ----
@@ -1352,6 +1452,40 @@ export default function CommunityPage() {
     },
   ];
 
+  const criticalLogColumns = [
+    {
+      key: "user_name",
+      label: "Admin / Actor",
+      nowrap: true,
+      render: (val) => <strong>{val || "System"}</strong>,
+    },
+    {
+      key: "action",
+      label: "Critical event",
+      render: (val, row) => {
+        const meta = classifyCriticalLog(row);
+        return (
+          <div className={styles.triageBadgeRow}>
+            {meta && <Badge variant={meta.variant}>{meta.label}</Badge>}
+            <span>{String(val || "").replace(/_/g, " ")}</span>
+          </div>
+        );
+      },
+    },
+    {
+      key: "details",
+      label: "Audit details",
+      wrap: true,
+      render: (val) => <span className={styles.notesCell}>{val || "—"}</span>,
+    },
+    {
+      key: "created_at",
+      label: "Timestamp",
+      nowrap: true,
+      render: (val) => <span className={styles.dateCell}>{formatDateTime(val)}</span>,
+    },
+  ];
+
   function renderPrimaryAction() {
     if (activeTab === "items") {
       return (
@@ -1395,6 +1529,13 @@ export default function CommunityPage() {
         </Button>
       );
     }
+    if (activeTab === "critical_logs") {
+      return (
+        <Button variant="secondary" loading={criticalLogsLoading} onClick={fetchCriticalLogs}>
+          Refresh audit trail
+        </Button>
+      );
+    }
     return (
       <Button leadingIcon={<Icon name="plus" className={styles.btnIcon} />} onClick={() => openTipModal(null)}>
         Add preparedness tip
@@ -1413,7 +1554,7 @@ export default function CommunityPage() {
       </div>
 
       <div className={styles.tabBar} role="tablist" aria-label="Community management sections">
-        {TABS.map((tab) => {
+        {visibleTabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
             <button
@@ -1694,6 +1835,36 @@ export default function CommunityPage() {
           subtitle="Interactive Leaflet map of active operations, urgent hazard reports, and designated evacuation centers"
         >
           <LiveCommunityMap mapData={communityMap} loading={mapLoading} />
+        </Card>
+      )}
+
+      {/* TAB: Critical Activity Logs & Admin Attendance */}
+      {activeTab === "critical_logs" && (
+        <Card
+          title="Critical activity logs & admin attendance"
+          subtitle="Track administrator sign-ins/sign-outs (attendance), volunteer approvals/rejections, and operation lifecycle changes"
+        >
+          <div className={styles.hazardToolbar}>
+            <Select
+              aria-label="Filter critical activity events"
+              options={CRITICAL_LOG_FILTER_OPTIONS}
+              value={criticalCategoryFilter}
+              onChange={(event) => setCriticalCategoryFilter(event.target.value)}
+            />
+            <span className={styles.dateCell}>
+              Showing {filteredCriticalLogs.length} critical audit record{filteredCriticalLogs.length === 1 ? "" : "s"}.
+            </span>
+          </div>
+
+          {criticalLogsLoading ? (
+            <p className={styles.loadingState}>Loading critical activity logs…</p>
+          ) : (
+            <Table
+              columns={criticalLogColumns}
+              rows={filteredCriticalLogs}
+              emptyMessage="No critical login/logout, volunteer approval/rejection, or operation events found."
+            />
+          )}
         </Card>
       )}
 

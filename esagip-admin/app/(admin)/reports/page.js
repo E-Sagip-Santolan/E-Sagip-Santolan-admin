@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import Badge from "@/components/Badge";
 import Button from "@/components/Button";
 import Card from "@/components/Card";
 import Icon from "@/components/Icon";
 import NoAccess from "@/components/NoAccess";
+import Select from "@/components/Select";
 import Table from "@/components/Table";
 import {
   downloadOperationsCsv,
@@ -38,7 +39,12 @@ export default function ReportsPage() {
   const [operations, setOperations] = useState([]);
   const [roster, setRoster] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [rosterLoading, setRosterLoading] = useState(false);
+  const [rosterLoading, setRosterLoading] = useState(true);
+  const [rosterExpanded, setRosterExpanded] = useState(true);
+  const [opsExpanded, setOpsExpanded] = useState(true);
+  const [rosterAvailabilityFilter, setRosterAvailabilityFilter] = useState("");
+  const [rosterAreaFilter, setRosterAreaFilter] = useState("");
+  const [opStatusFilter, setOpStatusFilter] = useState("");
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null);
   const [exporting, setExporting] = useState("");
@@ -49,11 +55,16 @@ export default function ReportsPage() {
     let active = true;
     (async () => {
       try {
-        const response = await getOperationPerformance();
-        if (active) {
-          setOperations(response?.data || []);
-          setError("");
+        const [opsRes, rosterRes] = await Promise.all([
+          getOperationPerformance(),
+          getPrintableRoster().catch(() => null),
+        ]);
+        if (!active) return;
+        setOperations(opsRes?.data || []);
+        if (rosterRes?.data) {
+          setRoster(rosterRes.data);
         }
+        setError("");
       } catch (err) {
         if (active) {
           setError(err?.message || "Unable to load operation performance report.");
@@ -61,6 +72,7 @@ export default function ReportsPage() {
       } finally {
         if (active) {
           setLoading(false);
+          setRosterLoading(false);
         }
       }
     })();
@@ -68,6 +80,32 @@ export default function ReportsPage() {
       active = false;
     };
   }, [hasAccess]);
+
+  const rosterAreaOptions = useMemo(() => {
+    const areas = Array.from(
+      new Set(roster.map((v) => String(v.address_area || "").trim()).filter(Boolean)),
+    ).sort();
+    return [{ value: "", label: "All Santolan areas" }, ...areas.map((a) => ({ value: a, label: a }))];
+  }, [roster]);
+
+  const filteredRoster = useMemo(() => {
+    return roster.filter((v) => {
+      if (rosterAvailabilityFilter && String(v.availability || "").toLowerCase() !== rosterAvailabilityFilter) {
+        return false;
+      }
+      if (rosterAreaFilter && String(v.address_area || "").trim() !== rosterAreaFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [roster, rosterAvailabilityFilter, rosterAreaFilter]);
+
+  const filteredOperations = useMemo(() => {
+    return operations.filter((op) => {
+      if (!opStatusFilter) return true;
+      return String(op.display_status || op.status || "").toLowerCase() === opStatusFilter;
+    });
+  }, [operations, opStatusFilter]);
 
   if (!hasAccess) {
     return (
@@ -162,6 +200,43 @@ export default function ReportsPage() {
     },
   ];
 
+  const rosterColumns = [
+    {
+      key: "name",
+      label: "Volunteer",
+      render: (value, row) => (
+        <div>
+          <strong className={styles.opTitle}>{value}</strong>
+          {row.email && <div className={styles.subText}>{row.email}</div>}
+        </div>
+      ),
+    },
+    {
+      key: "contact_number",
+      label: "Contact",
+      render: (value) => <span>{value || "—"}</span>,
+    },
+    {
+      key: "address_area",
+      label: "Zone / Area",
+      render: (value) => <span>{value || "—"}</span>,
+    },
+    {
+      key: "availability",
+      label: "Availability",
+      render: (value) => {
+        const norm = String(value || "").toLowerCase();
+        const variant = norm === "available" ? "success" : norm === "on_operation" ? "primary" : "neutral";
+        return <Badge variant={variant}>{formatAvailability(value)}</Badge>;
+      },
+    },
+    {
+      key: "skills",
+      label: "Skills",
+      render: (value) => <span className={styles.subText}>{value || "—"}</span>,
+    },
+  ];
+
   const availableCount = roster.filter((v) => String(v.availability || "").toLowerCase() === "available").length;
   const onOpCount = roster.filter((v) => String(v.availability || "").toLowerCase() === "on_operation").length;
 
@@ -206,10 +281,18 @@ export default function ReportsPage() {
                 <Icon name="users" />
               </span>
               <div className={styles.exportCopy}>
-                <h2>Active volunteer roster</h2>
+                <h2>Active volunteer roster ({filteredRoster.length})</h2>
                 <p>Approved, active volunteers with contact details, Santolan zone, availability, skills, and training.</p>
               </div>
               <div className={styles.exportActions}>
+                <Button
+                  variant="secondary"
+                  size="small"
+                  aria-expanded={rosterExpanded}
+                  onClick={() => setRosterExpanded((prev) => !prev)}
+                >
+                  {rosterExpanded ? "Hide list ▴" : "Show list ▾"}
+                </Button>
                 <Button
                   variant="secondary"
                   size="small"
@@ -229,6 +312,39 @@ export default function ReportsPage() {
                 </Button>
               </div>
             </div>
+
+            {rosterExpanded && (
+              <div className={styles.dropdownBody}>
+                <div className={styles.dropdownFilters}>
+                  <Select
+                    aria-label="Filter roster by area"
+                    options={rosterAreaOptions}
+                    value={rosterAreaFilter}
+                    onChange={(event) => setRosterAreaFilter(event.target.value)}
+                  />
+                  <Select
+                    aria-label="Filter roster by availability"
+                    options={[
+                      { value: "", label: "All availability" },
+                      { value: "available", label: "Available" },
+                      { value: "on_operation", label: "On operation" },
+                      { value: "unavailable", label: "Unavailable" },
+                    ]}
+                    value={rosterAvailabilityFilter}
+                    onChange={(event) => setRosterAvailabilityFilter(event.target.value)}
+                  />
+                </div>
+                {rosterLoading && roster.length === 0 ? (
+                  <p className={styles.loadingState}>Loading active volunteer roster…</p>
+                ) : (
+                  <Table
+                    columns={rosterColumns}
+                    rows={filteredRoster}
+                    emptyMessage="No active volunteers match the selected filters."
+                  />
+                )}
+              </div>
+            )}
           </Card>
 
           <Card className={styles.exportCard}>
@@ -237,10 +353,18 @@ export default function ReportsPage() {
                 <Icon name="reports" />
               </span>
               <div className={styles.exportCopy}>
-                <h2>Operation report</h2>
+                <h2>Operation report ({filteredOperations.length})</h2>
                 <p>All operations with location, schedule, slot capacity, active sign-ups, confirmed attendance, and fill rates.</p>
               </div>
               <div className={styles.exportActions}>
+                <Button
+                  variant="secondary"
+                  size="small"
+                  aria-expanded={opsExpanded}
+                  onClick={() => setOpsExpanded((prev) => !prev)}
+                >
+                  {opsExpanded ? "Hide list ▴" : "Show list ▾"}
+                </Button>
                 <Button
                   size="small"
                   leadingIcon={<Icon name="download" className={styles.btnIcon} />}
@@ -251,23 +375,36 @@ export default function ReportsPage() {
                 </Button>
               </div>
             </div>
+
+            {opsExpanded && (
+              <div className={styles.dropdownBody}>
+                <div className={styles.dropdownFilters}>
+                  <Select
+                    aria-label="Filter operation report by status"
+                    options={[
+                      { value: "", label: "All operation statuses" },
+                      { value: "ongoing", label: "Ongoing" },
+                      { value: "scheduled", label: "Scheduled" },
+                      { value: "completed", label: "Completed" },
+                      { value: "cancelled", label: "Cancelled" },
+                    ]}
+                    value={opStatusFilter}
+                    onChange={(event) => setOpStatusFilter(event.target.value)}
+                  />
+                </div>
+                {loading ? (
+                  <p className={styles.loadingState}>Loading operation performance…</p>
+                ) : (
+                  <Table
+                    columns={columns}
+                    rows={filteredOperations}
+                    emptyMessage="No operations match the selected status filter."
+                  />
+                )}
+              </div>
+            )}
           </Card>
         </div>
-
-        <Card
-          title="Operation performance"
-          subtitle="Volunteer sign-up participation and fill rate by operation"
-        >
-          {loading ? (
-            <p className={styles.loadingState}>Loading operation performance…</p>
-          ) : (
-            <Table
-              columns={columns}
-              rows={operations}
-              emptyMessage="No operations available for reporting yet."
-            />
-          )}
-        </Card>
       </div>
 
       {/* Printable Official Volunteer Roster (shown on window.print()) */}

@@ -158,3 +158,34 @@ export function formatAvailability(availability) {
   };
   return map[availability] || availability || "—";
 }
+
+export function composeFullName({ first_name = "", middle_name = "", last_name = "", name_extension = "" } = {}) {
+  return [first_name, middle_name, last_name, name_extension]
+    .map((part) => String(part || "").trim())
+    .filter(Boolean)
+    .join(" ");
+}
+
+export function splitFullName(fullName = "") {
+  const tokens = String(fullName || "").trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) {
+    return { first_name: "", middle_name: "", last_name: "", name_extension: "" };
+  }
+  if (tokens.length === 1) {
+    return { first_name: tokens[0], middle_name: "", last_name: "", name_extension: "" };
+  }
+  const suffixes = new Set(["jr.", "jr", "sr.", "sr", "ii", "iii", "iv", "v"]);
+  let name_extension = "";
+  const working = [...tokens];
+  if (working.length >= 2 && suffixes.has(working[working.length - 1].toLowerCase())) {
+    name_extension = working.pop();
+  }
+  const first_name = working[0] || "";
+  const last_name = working.length > 1 ? working[working.length - 1] : "";
+  const middle_name = working.length > 2 ? working.slice(1, -1).join(" ") : "";
+  return { first_name, middle_name, last_name, name_extension };
+}
+
+export function isPresetLocked(presetId) {
+  return Boolean(presetId) && presetId !== "custom";
+}

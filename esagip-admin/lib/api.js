@@ -17,7 +17,7 @@ import {
   setSession,
   updateSessionUser,
 } from "@/lib/auth";
-import { ALL_PERMISSION_KEYS, validatePassword } from "@/lib/rbac";
+import { ALL_PERMISSION_KEYS, composeFullName, validatePassword } from "@/lib/rbac";
 import {
   DEFAULT_ZONES,
   normalizeZone,
@@ -796,22 +796,43 @@ export async function getAdmins(params = {}) {
 
 export async function createAdmin({
   name,
+  first_name = "",
+  middle_name = "",
+  last_name = "",
+  name_extension = "",
   email,
-  password,
+  password = "",
   role = "admin",
+  rbac_preset = "",
   permissions = [],
   current_password,
 }) {
+  const cleanFirst = String(first_name || "").trim();
+  const cleanMiddle = String(middle_name || "").trim();
+  const cleanLast = String(last_name || "").trim();
+  const cleanExt = String(name_extension || "").trim();
+  const composedName = String(name || "").trim() || composeFullName({
+    first_name: cleanFirst,
+    middle_name: cleanMiddle,
+    last_name: cleanLast,
+    name_extension: cleanExt,
+  });
+
   if (isMockMode()) {
     const errors = {};
-    if (!String(name || "").trim()) errors.name = ["The name field is required."];
+    if (!composedName && !cleanFirst && !cleanLast) {
+      errors.first_name = ["First name is required."];
+      errors.last_name = ["Last name is required."];
+    }
     const cleanEmail = String(email || "").trim().toLowerCase();
     if (!cleanEmail) errors.email = ["The email field is required."];
     else if (mockAdmins.some((a) => a.email.toLowerCase() === cleanEmail)) {
       errors.email = ["The email has already been taken."];
     }
-    const pwErr = validatePassword(password);
-    if (pwErr) errors.password = [pwErr];
+    if (String(password || "").trim()) {
+      const pwErr = validatePassword(password);
+      if (pwErr) errors.password = [pwErr];
+    }
     if (!["admin", "superadmin"].includes(role)) {
       errors.role = ["The selected role is invalid."];
     }
@@ -825,28 +846,45 @@ export async function createAdmin({
     const nextId = mockAdmins.reduce((max, item) => Math.max(max, item.id), 0) + 1;
     const created = {
       id: nextId,
-      name: String(name).trim(),
+      name: composedName,
+      first_name: cleanFirst || composedName.split(" ")[0] || "",
+      middle_name: cleanMiddle || null,
+      last_name: cleanLast || composedName.split(" ").slice(-1)[0] || "",
+      name_extension: cleanExt || null,
       email: cleanEmail,
+      email_verified_at: null,
       role,
+      rbac_preset: rbac_preset || (role === "superadmin" ? "super_administrator" : "custom"),
       is_active: true,
       must_change_password: true,
       permissions: role === "superadmin" ? [...ALL_PERMISSION_KEYS] : [...permissions],
       created_at: new Date().toISOString(),
     };
     mockAdmins = [created, ...mockAdmins];
-    return { data: { ...created }, message: "Admin created." };
+    appendMockActivityLog(
+      "admin_created",
+      "Admins",
+      `Provisioned administrator ${composedName} (${cleanEmail}); temporary password emailed via Brevo.`,
+    );
+    return {
+      data: { ...created },
+      message: `Administrator account created. Onboarding credentials have been emailed to ${cleanEmail}.`,
+    };
   }
 
   const body = {
-    name,
-    email,
-    password,
+    name: composedName,
+    email: String(email || "").trim(),
     role,
     permissions: role === "superadmin" ? ALL_PERMISSION_KEYS : permissions,
   };
-  if (current_password) {
-    body.current_password = current_password;
-  }
+  if (cleanFirst) body.first_name = cleanFirst;
+  if (cleanMiddle) body.middle_name = cleanMiddle;
+  if (cleanLast) body.last_name = cleanLast;
+  if (cleanExt) body.name_extension = cleanExt;
+  if (rbac_preset) body.rbac_preset = rbac_preset;
+  if (String(password || "").trim()) body.password = password;
+  if (current_password) body.current_password = current_password;
 
   return apiRequest("/api/admins", {
     method: "POST",
@@ -858,8 +896,21 @@ export async function updateAdmin(id, updates) {
   if (isMockMode()) {
     const admin = mockAdmins.find((a) => String(a.id) === String(id));
     if (!admin) throw new ApiError("Not found.", { status: 404 });
+    if (updates.first_name !== undefined) admin.first_name = String(updates.first_name || "").trim();
+    if (updates.middle_name !== undefined) admin.middle_name = String(updates.middle_name || "").trim() || null;
+    if (updates.last_name !== undefined) admin.last_name = String(updates.last_name || "").trim();
+    if (updates.name_extension !== undefined) admin.name_extension = String(updates.name_extension || "").trim() || null;
     if (updates.name !== undefined) admin.name = String(updates.name).trim();
+    else if (
+      updates.first_name !== undefined ||
+      updates.last_name !== undefined ||
+      updates.middle_name !== undefined ||
+      updates.name_extension !== undefined
+    ) {
+      admin.name = composeFullName(admin);
+    }
     if (updates.role !== undefined) admin.role = updates.role;
+    if (updates.rbac_preset !== undefined) admin.rbac_preset = updates.rbac_preset;
     if (updates.is_active !== undefined) admin.is_active = Boolean(updates.is_active);
     if (updates.permissions !== undefined) {
       admin.permissions = admin.role === "superadmin" ? [...ALL_PERMISSION_KEYS] : [...updates.permissions];
@@ -1597,6 +1648,89 @@ export async function triageHazardReport(id, { action, notes = "", operation_id 
   }
 }
 
+function normalizeCommunityMapPayload(rawData, fallbackZones = DEFAULT_ZONES) {
+  const zones = Array.isArray(rawData?.zones) && rawData.zones.length
+    ? rawData.zones.map(normalizeZone).filter(Boolean)
+    : fallbackZones;
+  const zoneCoords = new Map(zones.map((z) => [z.code, z]));
+  const rawPins = Array.isArray(rawData?.pins) ? [...rawData.pins] : [];
+
+  if (rawPins.length === 0) {
+    (rawData?.operations || []).forEach((op, idx) => {
+      const displayStatus = op.display_status || op.status || "scheduled";
+      if (displayStatus !== "ongoing" && displayStatus !== "scheduled") return;
+      const z = zoneCoords.get(op.zone_code) || fallbackZones[idx % fallbackZones.length];
+      rawPins.push({
+        id: `op-${op.id}`,
+        kind: displayStatus === "ongoing" ? "ongoing_operation" : "scheduled_operation",
+        title: op.title,
+        subtitle: op.location || z.name,
+        status: displayStatus,
+        hazard_type: op.hazard_type || "flood",
+        zone_code: z.code,
+        zone_name: z.name,
+        lat: Number(op.lat ?? op.latitude) || z.lat + idx * 0.00025,
+        lng: Number(op.lng ?? op.longitude) || z.lng + idx * 0.00025,
+      });
+    });
+
+    (rawData?.hazards || []).forEach((h, idx) => {
+      if (h.status === "fixed" || h.status === "out_of_scope") return;
+      const z = zoneCoords.get(h.zone_code) || fallbackZones[idx % fallbackZones.length];
+      rawPins.push({
+        id: `hazard-${h.id}`,
+        kind: "urgent_hazard",
+        title: h.title,
+        subtitle: `${h.location || z.name} · +${h.upvotes_count || 0} upvotes (${h.status || "pending"})`,
+        status: h.status || "pending",
+        hazard_type: h.hazard_type || "flood",
+        zone_code: z.code,
+        zone_name: z.name,
+        lat: Number(h.lat ?? h.latitude) || z.lat - 0.0003 * (idx + 1),
+        lng: Number(h.lng ?? h.longitude) || z.lng + 0.0002 * (idx + 1),
+      });
+    });
+
+    (rawData?.evacuation_centers || []).forEach((center, idx) => {
+      const z = zoneCoords.get(center.zone_code) || fallbackZones[(idx + 5) % fallbackZones.length];
+      rawPins.push({
+        id: `center-${center.id}`,
+        kind: "evacuation_center",
+        title: center.name,
+        subtitle: center.address || z.name,
+        status: center.status || "open",
+        zone_code: z.code,
+        zone_name: z.name,
+        lat: Number(center.lat ?? center.latitude) || z.lat + 0.00035 * (idx + 1),
+        lng: Number(center.lng ?? center.longitude) || z.lng - 0.00025 * (idx + 1),
+      });
+    });
+  }
+
+  const hydratedPins = rawPins.map((pin, idx) => {
+    const fallbackZone = zoneCoords.get(pin.zone_code) || fallbackZones[idx % fallbackZones.length];
+    const lat = Number(pin.lat ?? pin.latitude);
+    const lng = Number(pin.lng ?? pin.longitude);
+    return {
+      ...pin,
+      zone_code: pin.zone_code || fallbackZone.code,
+      zone_name: pin.zone_name || fallbackZone.name,
+      lat: Number.isFinite(lat) ? lat : fallbackZone.lat + idx * 0.00018,
+      lng: Number.isFinite(lng) ? lng : fallbackZone.lng - idx * 0.00018,
+    };
+  });
+
+  return {
+    center: {
+      lat: Number(rawData?.center?.lat) || 14.6148,
+      lng: Number(rawData?.center?.lng) || 121.0898,
+      zoom: Number(rawData?.center?.zoom) || 16,
+    },
+    zones,
+    pins: hydratedPins,
+  };
+}
+
 export async function getCommunityMap() {
   const buildFallback = () => {
     const zoneCoords = new Map(DEFAULT_ZONES.map((z) => [z.code, z]));
@@ -1623,7 +1757,7 @@ export async function getCommunityMap() {
     });
 
     mockHazards
-      .filter((h) => h.status === "reported" || h.status === "verified")
+      .filter((h) => ["pending", "reported", "verified", "converted"].includes(h.status))
       .forEach((h, idx) => {
         const z = zoneCoords.get(h.zone_code) || DEFAULT_ZONES[0];
         pins.push({
@@ -1657,7 +1791,7 @@ export async function getCommunityMap() {
 
     return {
       data: {
-        center: { lat: 14.6144, lng: 121.0884, zoom: 16 },
+        center: { lat: 14.6148, lng: 121.0898, zoom: 16 },
         zones: DEFAULT_ZONES,
         pins,
       },
@@ -1667,7 +1801,26 @@ export async function getCommunityMap() {
 
   if (isMockMode()) return buildFallback();
   try {
-    return await apiRequest("/api/community/map");
+    const res = await apiRequest("/api/community/map");
+    const normalized = normalizeCommunityMapPayload(res?.data || res, DEFAULT_ZONES);
+    if (normalized.pins.length > 0) {
+      return { ...res, data: normalized };
+    }
+    // Enrich missing operation/hazard pins directly from live API endpoints if map payload omitted them
+    const [opsRes, hazardsRes] = await Promise.all([
+      apiRequest("/api/operations?per_page=20").catch(() => null),
+      apiRequest("/api/admin/hazards").catch(() => null),
+    ]);
+    const merged = normalizeCommunityMapPayload(
+      {
+        ...(res?.data || {}),
+        operations: opsRes?.data || [],
+        hazards: hazardsRes?.data || [],
+        evacuation_centers: mockEvacuationCenters,
+      },
+      DEFAULT_ZONES,
+    );
+    return { ...res, data: merged };
   } catch (err) {
     if (err?.status === 404 || err?.status === 501) {
       return { ...buildFallback(), source: "fallback" };
@@ -2944,4 +3097,165 @@ export async function deleteAppHelpEntry(id) {
     return { data: { id: removed.id }, message: "App help entry deleted." };
   }
   return apiRequest(`/api/admin/app-help-entries/${id}`, { method: "DELETE" });
+}
+
+// Admin Forgot Password (6-digit OTP) & Email Verification OTP
+export async function requestPasswordReset({ email }) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail) {
+    throw new ApiError("Email address is required.", {
+      status: 422,
+      errors: { email: ["Email address is required."] },
+    });
+  }
+  if (isMockMode()) {
+    return {
+      data: { email: cleanEmail },
+      message: `A 6-digit password reset OTP has been sent to ${cleanEmail}. (Mock code: 123456)`,
+    };
+  }
+  return apiRequest("/api/forgot-password", {
+    method: "POST",
+    body: { email: cleanEmail },
+    auth: false,
+  });
+}
+
+export async function resetPasswordWithOtp({ email, otp, password, password_confirmation }) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const cleanOtp = String(otp || "").trim();
+  if (isMockMode()) {
+    const errors = {};
+    if (!cleanEmail) errors.email = ["Email address is required."];
+    if (!/^\d{6}$/.test(cleanOtp)) errors.otp = ["Enter a valid 6-digit OTP code."];
+    const pwErr = validatePassword(password);
+    if (pwErr) errors.password = [pwErr];
+    if (password !== password_confirmation) {
+      errors.password_confirmation = ["Password confirmation does not match."];
+    }
+    if (Object.keys(errors).length) {
+      throw new ApiError("The given data was invalid.", { status: 422, errors });
+    }
+    return { data: null, message: "Password reset successfully. You can now sign in." };
+  }
+  return apiRequest("/api/reset-password", {
+    method: "POST",
+    body: {
+      email: cleanEmail,
+      otp: cleanOtp,
+      code: cleanOtp,
+      password,
+      password_confirmation,
+    },
+    auth: false,
+  });
+}
+
+export async function sendAdminEmailVerificationOtp() {
+  if (isMockMode()) {
+    const user = getSession()?.user;
+    return {
+      data: null,
+      message: `Verification 6-digit OTP sent to ${user?.email || "your Gmail"}. (Mock code: 654321)`,
+    };
+  }
+  return apiRequest("/api/me/email-verification/send", { method: "POST" });
+}
+
+export async function verifyAdminEmailOtp({ otp }) {
+  const cleanOtp = String(otp || "").trim();
+  if (isMockMode()) {
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      throw new ApiError("Enter a valid 6-digit OTP code.", {
+        status: 422,
+        errors: { otp: ["Enter a valid 6-digit OTP code."] },
+      });
+    }
+    const session = getSession();
+    const verifiedAt = new Date().toISOString();
+    if (session?.user) {
+      updateSessionUser({ ...session.user, email_verified_at: verifiedAt });
+    }
+    appendMockActivityLog("email_verified", "Auth", "Administrator email verified via 6-digit OTP.");
+    return { data: { email_verified_at: verifiedAt }, message: "Administrator email verified." };
+  }
+  const payload = await apiRequest("/api/me/email-verification/verify", {
+    method: "POST",
+    body: { otp: cleanOtp, code: cleanOtp },
+  });
+  const session = getSession();
+  if (session?.user) {
+    updateSessionUser({
+      ...session.user,
+      email_verified_at: payload?.data?.email_verified_at || new Date().toISOString(),
+    });
+  }
+  return payload;
+}
+
+// Internal Admin / Coordinator Chat
+let mockAdminChats = [
+  {
+    id: 1,
+    sender_name: "Pedro Bangkal",
+    sender_role: "Superadmin",
+    message: "Team reminder: verify volunteer valid IDs before Saturday's Tawiran drainage clearing.",
+    created_at: "2026-12-12T08:30:00+08:00",
+  },
+  {
+    id: 2,
+    sender_name: "Elena Santos",
+    sender_role: "Admin",
+    message: "Copy! Already posted evacuation center updates for Santolan Elementary School.",
+    created_at: "2026-12-12T09:15:00+08:00",
+  },
+];
+
+export async function getAdminChats() {
+  if (isMockMode()) {
+    return { data: [...mockAdminChats], message: "OK" };
+  }
+  try {
+    return await apiRequest("/api/admin/chats");
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) {
+      return { data: [...mockAdminChats], source: "fallback", message: "OK" };
+    }
+    throw err;
+  }
+}
+
+export async function postAdminChat({ message }) {
+  const cleanMsg = String(message || "").trim();
+  if (!cleanMsg) {
+    throw new ApiError("Message cannot be empty.", {
+      status: 422,
+      errors: { message: ["Please enter a message before sending."] },
+    });
+  }
+  const createLocal = () => {
+    const user = getSession()?.user;
+    const item = {
+      id: Date.now(),
+      sender_name: user?.name || "Coordinator",
+      sender_role: user?.role === "superadmin" ? "Superadmin" : "Admin",
+      message: cleanMsg,
+      created_at: new Date().toISOString(),
+    };
+    mockAdminChats = [...mockAdminChats, item];
+    return { data: item, message: "Message sent to admin chat." };
+  };
+
+  if (isMockMode()) return createLocal();
+  try {
+    return await apiRequest("/api/admin/chats", {
+      method: "POST",
+      body: { message: cleanMsg },
+    });
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 501) {
+      return { ...createLocal(), source: "fallback" };
+    }
+    throw err;
+  }
 }

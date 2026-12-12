@@ -12,6 +12,23 @@ const PIN_STYLES = {
   evacuation_center: { label: "Evacuation Center", color: "#15803d", badge: "success" },
 };
 
+const SANTOLAN_BOUNDS = [
+  [14.6105, 121.0845], // Southwest corner of Barangay Santolan
+  [14.6195, 121.0945], // Northeast corner of Barangay Santolan
+];
+
+function normalizePinKind(pin) {
+  const rawKind = String(pin?.kind || pin?.type || "").toLowerCase();
+  const status = String(pin?.status || pin?.display_status || "").toLowerCase();
+  if (rawKind === "ongoing_operation" || rawKind === "scheduled_operation") return rawKind;
+  if (rawKind === "operation" || rawKind === "operations") {
+    return status === "ongoing" ? "ongoing_operation" : "scheduled_operation";
+  }
+  if (rawKind.includes("hazard") || rawKind === "report") return "urgent_hazard";
+  if (rawKind.includes("evacuation") || rawKind === "center") return "evacuation_center";
+  return status === "ongoing" ? "ongoing_operation" : "scheduled_operation";
+}
+
 function escapeHtml(text) {
   return String(text || "")
     .replaceAll("&", "&amp;")
@@ -26,14 +43,24 @@ export default function LiveCommunityMap({ mapData, loading = false }) {
   const layerGroupRef = useRef(null);
   const [kindFilter, setKindFilter] = useState("all");
 
-  const pins = useMemo(() => {
+  const normalizedPins = useMemo(() => {
     const raw = Array.isArray(mapData?.pins) ? mapData.pins : [];
-    if (kindFilter === "all") return raw;
-    return raw.filter((p) => p.kind === kindFilter);
-  }, [mapData, kindFilter]);
+    return raw.map((p, idx) => ({
+      ...p,
+      id: p.id || `pin-${idx}`,
+      kind: normalizePinKind(p),
+      lat: Number(p.lat ?? p.latitude),
+      lng: Number(p.lng ?? p.longitude),
+    }));
+  }, [mapData]);
 
-  const centerLat = Number(mapData?.center?.lat) || 14.6144;
-  const centerLng = Number(mapData?.center?.lng) || 121.0884;
+  const pins = useMemo(() => {
+    if (kindFilter === "all") return normalizedPins;
+    return normalizedPins.filter((p) => p.kind === kindFilter);
+  }, [normalizedPins, kindFilter]);
+
+  const centerLat = Number(mapData?.center?.lat) || 14.6148;
+  const centerLng = Number(mapData?.center?.lng) || 121.0898;
   const zoom = Number(mapData?.center?.zoom) || 16;
 
   useEffect(() => {
@@ -48,6 +75,10 @@ export default function LiveCommunityMap({ mapData, loading = false }) {
         const map = L.map(containerRef.current, {
           center: [centerLat, centerLng],
           zoom,
+          minZoom: 15,
+          maxZoom: 19,
+          maxBounds: SANTOLAN_BOUNDS,
+          maxBoundsViscosity: 1.0,
           scrollWheelZoom: false,
         });
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -66,8 +97,10 @@ export default function LiveCommunityMap({ mapData, loading = false }) {
         const lat = Number(pin.lat);
         const lng = Number(pin.lng);
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        const clampedLat = Math.min(SANTOLAN_BOUNDS[1][0], Math.max(SANTOLAN_BOUNDS[0][0], lat));
+        const clampedLng = Math.min(SANTOLAN_BOUNDS[1][1], Math.max(SANTOLAN_BOUNDS[0][1], lng));
         const meta = PIN_STYLES[pin.kind] || PIN_STYLES.scheduled_operation;
-        const marker = L.circleMarker([lat, lng], {
+        const marker = L.circleMarker([clampedLat, clampedLng], {
           radius: 9,
           color: "#ffffff",
           weight: 2,
@@ -105,10 +138,10 @@ export default function LiveCommunityMap({ mapData, loading = false }) {
           className={`${styles.filterPill} ${kindFilter === "all" ? styles.filterPillActive : ""}`}
           onClick={() => setKindFilter("all")}
         >
-          All pins ({Array.isArray(mapData?.pins) ? mapData.pins.length : 0})
+          All pins ({normalizedPins.length})
         </button>
         {Object.entries(PIN_STYLES).map(([key, meta]) => {
-          const count = (mapData?.pins || []).filter((p) => p.kind === key).length;
+          const count = normalizedPins.filter((p) => p.kind === key).length;
           return (
             <button
               key={key}

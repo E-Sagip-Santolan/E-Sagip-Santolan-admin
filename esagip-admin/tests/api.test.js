@@ -555,3 +555,76 @@ test("Day 2-4 upgrades: MCDA ranking, QR verify, readiness analytics, hazard tri
   const volunteersSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "volunteers", "page.js"), "utf8");
   assert.ok(volunteersSource.includes("/verify/"));
 });
+
+test("Web fixes: Santolan map bounds, dark drawer, table wrapping, collapsible sidebar, reports dropdowns, critical audit tab, OTP, RBAC locks, and admin chat", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const rbac = await import("../lib/rbac.js");
+
+  assert.equal(rbac.isPresetLocked("operations_manager"), true);
+  assert.equal(rbac.isPresetLocked("content_officer"), true);
+  assert.equal(rbac.isPresetLocked("custom"), false);
+  assert.equal(
+    rbac.composeFullName({ first_name: "Pedro", middle_name: "Santos", last_name: "Reyes", name_extension: "Jr." }),
+    "Pedro Santos Reyes Jr.",
+  );
+  assert.deepEqual(rbac.splitFullName("Pedro Santos Reyes Jr."), {
+    first_name: "Pedro",
+    middle_name: "Santos",
+    last_name: "Reyes",
+    name_extension: "Jr.",
+  });
+
+  const mapSource = fs.readFileSync(path.join(__dirname, "..", "components", "LiveCommunityMap.js"), "utf8");
+  assert.ok(mapSource.includes("14.6105"));
+  assert.ok(mapSource.includes("121.0945"));
+  assert.ok(mapSource.includes("minZoom: 15"));
+  assert.ok(mapSource.includes("maxBoundsViscosity: 1.0"));
+
+  const apiSource = fs.readFileSync(path.join(__dirname, "..", "lib", "api.js"), "utf8");
+  assert.ok(apiSource.includes("normalizeCommunityMapPayload"));
+  assert.ok(apiSource.includes("export async function requestPasswordReset("));
+  assert.ok(apiSource.includes("export async function resetPasswordWithOtp("));
+  assert.ok(apiSource.includes("export async function sendAdminEmailVerificationOtp("));
+  assert.ok(apiSource.includes("export async function verifyAdminEmailOtp("));
+  assert.ok(apiSource.includes("export async function getAdminChats("));
+  assert.ok(apiSource.includes("export async function postAdminChat("));
+
+  const tableCss = fs.readFileSync(path.join(__dirname, "..", "components", "Table.module.css"), "utf8");
+  assert.ok(tableCss.includes("overflow-wrap: anywhere"));
+
+  const volCss = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "volunteers", "page.module.css"), "utf8");
+  assert.ok(!volCss.includes("background: #fff;"), "Volunteer details drawerList must not hardcode white background");
+
+  const sidebarSource = fs.readFileSync(path.join(__dirname, "..", "components", "Sidebar.js"), "utf8");
+  assert.ok(sidebarSource.includes("esagip_sidebar_collapsed"));
+  assert.ok(sidebarSource.includes("esagip_sidebar_width"));
+
+  const reportsSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "reports", "page.js"), "utf8");
+  assert.ok(reportsSource.includes("rosterExpanded"));
+  assert.ok(reportsSource.includes("opsExpanded"));
+  assert.ok(reportsSource.includes("rosterAreaOptions"));
+
+  const communitySource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "community", "page.js"), "utf8");
+  assert.ok(communitySource.includes("critical_logs"));
+  assert.ok(communitySource.includes("classifyCriticalLog"));
+
+  const signinSource = fs.readFileSync(path.join(__dirname, "..", "app", "signin", "page.js"), "utf8");
+  assert.ok(signinSource.includes("requestPasswordReset"));
+  assert.ok(signinSource.includes("resetPasswordWithOtp"));
+
+  const headerSource = fs.readFileSync(path.join(__dirname, "..", "components", "Header.js"), "utf8");
+  assert.ok(headerSource.includes("verifyAdminEmailOtp"));
+  assert.ok(headerSource.includes("getAdminChats"));
+
+  const rbacSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "rbac", "page.js"), "utf8");
+  assert.ok(rbacSource.includes("isPresetLocked"));
+  assert.ok(rbacSource.includes("first_name"));
+  assert.ok(rbacSource.includes("last_name"));
+
+  const readinessSource = fs.readFileSync(path.join(__dirname, "..", "components", "ReadinessAnalyticsPanel.js"), "utf8");
+  assert.ok(readinessSource.includes("skill_name"));
+  assert.ok(readinessSource.includes("standby_count"));
+  assert.ok(readinessSource.includes("recommended_count"));
+  assert.ok(readinessSource.includes("formatMonthLabel"));
+});

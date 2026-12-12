@@ -175,6 +175,54 @@
   gap: 14px;
 }
 
+.threeCol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.emailNoticeBox {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+}
+
+.toggleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.permHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.permHeader h4 {
+  margin: 0;
+}
+
+.lockedTag {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.permItemLocked {
+  opacity: 0.78;
+  cursor: not-allowed;
+}
+
 .helperText {
   margin: 6px 0 0;
   color: var(--color-text-secondary);
@@ -266,6 +314,7 @@
 
 @media (max-width: 680px) {
   .twoCol,
+  .threeCol,
   .permGrid {
     grid-template-columns: 1fr;
   }

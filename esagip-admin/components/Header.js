@@ -6,9 +6,18 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import Button from "@/components/Button";
 import Icon from "@/components/Icon";
+import Input from "@/components/Input";
 import Modal from "@/components/Modal";
 import { FONT_SCALES, useTheme } from "@/components/ThemeProvider";
-import { getNotifications, markAllNotificationsRead, markNotificationRead } from "@/lib/api";
+import {
+  getAdminChats,
+  getNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  postAdminChat,
+  sendAdminEmailVerificationOtp,
+  verifyAdminEmailOtp,
+} from "@/lib/api";
 import { setAuthNotice } from "@/lib/auth";
 import { formatDateTime, getInitials } from "@/lib/rbac";
 import styles from "./Header.module.css";
@@ -43,6 +52,18 @@ export default function Header() {
   const [logoutSaving, setLogoutSaving] = useState(false);
   const [logoutAllOpen, setLogoutAllOpen] = useState(false);
   const [logoutAllSaving, setLogoutAllSaving] = useState(false);
+  const [adminChatOpen, setAdminChatOpen] = useState(false);
+  const [adminChats, setAdminChats] = useState([]);
+  const [adminChatLoading, setAdminChatLoading] = useState(false);
+  const [adminChatDraft, setAdminChatDraft] = useState("");
+  const [adminChatSending, setAdminChatSending] = useState(false);
+  const [adminChatError, setAdminChatError] = useState("");
+  const [verifyOtpOpen, setVerifyOtpOpen] = useState(false);
+  const [verifyOtpSent, setVerifyOtpSent] = useState(false);
+  const [verifyOtpCode, setVerifyOtpCode] = useState("");
+  const [verifyOtpMsg, setVerifyOtpMsg] = useState("");
+  const [verifyOtpError, setVerifyOtpError] = useState("");
+  const [verifyOtpBusy, setVerifyOtpBusy] = useState(false);
   const menuRef = useRef(null);
 
   useEffect(() => {
@@ -134,6 +155,87 @@ export default function Header() {
     await markAllNotificationsRead().catch(() => {});
   }
 
+  async function openAdminChatModal() {
+    setMenuOpen(false);
+    setNotifOpen(false);
+    setAdminChatOpen(true);
+    setAdminChatError("");
+    setAdminChatLoading(true);
+    try {
+      const res = await getAdminChats();
+      setAdminChats(Array.isArray(res?.data) ? res.data : []);
+    } catch (err) {
+      setAdminChatError(err instanceof Error ? err.message : "Unable to load admin chat.");
+    } finally {
+      setAdminChatLoading(false);
+    }
+  }
+
+  async function handleSendAdminChat(event) {
+    event.preventDefault();
+    if (!adminChatDraft.trim()) {
+      setAdminChatError("Enter a message before sending.");
+      return;
+    }
+    setAdminChatSending(true);
+    setAdminChatError("");
+    try {
+      const res = await postAdminChat({ message: adminChatDraft.trim() });
+      if (res?.data) {
+        setAdminChats((prev) => [...prev, res.data]);
+      }
+      setAdminChatDraft("");
+    } catch (err) {
+      setAdminChatError(err instanceof Error ? err.message : "Unable to post message.");
+    } finally {
+      setAdminChatSending(false);
+    }
+  }
+
+  function openVerifyEmailModal() {
+    setMenuOpen(false);
+    setNotifOpen(false);
+    setVerifyOtpCode("");
+    setVerifyOtpMsg("");
+    setVerifyOtpError("");
+    setVerifyOtpSent(false);
+    setVerifyOtpOpen(true);
+  }
+
+  async function handleSendEmailOtp() {
+    setVerifyOtpBusy(true);
+    setVerifyOtpError("");
+    setVerifyOtpMsg("");
+    try {
+      const res = await sendAdminEmailVerificationOtp();
+      setVerifyOtpSent(true);
+      setVerifyOtpMsg(res?.message || "A 6-digit verification OTP has been sent to your email.");
+    } catch (err) {
+      setVerifyOtpError(err instanceof Error ? err.message : "Unable to send verification OTP.");
+    } finally {
+      setVerifyOtpBusy(false);
+    }
+  }
+
+  async function handleVerifyEmailOtp(event) {
+    event.preventDefault();
+    if (!/^\d{6}$/.test(verifyOtpCode.trim())) {
+      setVerifyOtpError("Enter a valid 6-digit OTP code.");
+      return;
+    }
+    setVerifyOtpBusy(true);
+    setVerifyOtpError("");
+    try {
+      const res = await verifyAdminEmailOtp({ otp: verifyOtpCode.trim() });
+      setVerifyOtpMsg(res?.message || "Email verified successfully.");
+      setVerifyOtpOpen(false);
+    } catch (err) {
+      setVerifyOtpError(err instanceof Error ? err.message : "Invalid or expired OTP code.");
+    } finally {
+      setVerifyOtpBusy(false);
+    }
+  }
+
   function requestSignOut() {
     setMenuOpen(false);
     setLogoutConfirmOpen(true);
@@ -206,6 +308,18 @@ export default function Header() {
               <span className={styles.themeLabel}>{isDark ? "Light" : "Dark"}</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            className={styles.notifBtn}
+            onClick={openAdminChatModal}
+            aria-label="Open administrator chat"
+            title="Admin Coordinator Chat"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+          </button>
 
           <div className={styles.notifWrap}>
             <button
@@ -297,6 +411,14 @@ export default function Header() {
               </Link>
               <button
                 type="button"
+                className={styles.menuItem}
+                role="menuitem"
+                onClick={openVerifyEmailModal}
+              >
+                {user?.email_verified_at ? "Email verified ✓" : "Verify email (OTP)"}
+              </button>
+              <button
+                type="button"
                 className={`${styles.menuItem} ${styles.menuDanger}`}
                 role="menuitem"
                 onClick={() => {
@@ -366,6 +488,89 @@ export default function Header() {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={adminChatOpen}
+        onClose={() => setAdminChatOpen(false)}
+        title="Admin Coordinator Chat"
+        subtitle="Internal Barangay Santolan command channel across active administrators and shifts"
+        icon={<Icon name="community" />}
+        size="wide"
+      >
+        <div className={styles.chatWrap}>
+          {adminChatError && <div className={styles.chatError} role="alert">{adminChatError}</div>}
+          <div className={styles.chatFeed}>
+            {adminChatLoading ? (
+              <p className={styles.notifEmpty}>Loading admin messages…</p>
+            ) : adminChats.length === 0 ? (
+              <p className={styles.notifEmpty}>No admin messages yet. Start the coordination thread below.</p>
+            ) : (
+              adminChats.map((msg) => (
+                <div key={msg.id} className={styles.chatMsg}>
+                  <div className={styles.chatMsgHead}>
+                    <strong>{msg.sender_name || "Admin"}</strong>
+                    <span>{msg.sender_role || "Coordinator"} · {formatDateTime(msg.created_at)}</span>
+                  </div>
+                  <p>{msg.message}</p>
+                </div>
+              ))
+            )}
+          </div>
+          <form className={styles.chatComposer} onSubmit={handleSendAdminChat}>
+            <input
+              type="text"
+              className={styles.chatInput}
+              placeholder="Write a coordination message to fellow administrators…"
+              value={adminChatDraft}
+              onChange={(event) => setAdminChatDraft(event.target.value)}
+              disabled={adminChatSending}
+            />
+            <Button type="submit" loading={adminChatSending}>
+              {adminChatSending ? "Sending…" : "Send"}
+            </Button>
+          </form>
+        </div>
+      </Modal>
+
+      <Modal
+        open={verifyOtpOpen}
+        onClose={() => !verifyOtpBusy && setVerifyOtpOpen(false)}
+        title="Verify Administrator Email (OTP)"
+        subtitle={`Verify ${user?.email || "your Gmail account"} with a 6-digit one-time passcode.`}
+        icon={<Icon name="shield" />}
+      >
+        <form className={styles.modalBody} onSubmit={handleVerifyEmailOtp} noValidate>
+          {verifyOtpMsg && <div className={styles.otpNotice} role="status">{verifyOtpMsg}</div>}
+          {verifyOtpError && <div className={styles.chatError} role="alert">{verifyOtpError}</div>}
+          {user?.email_verified_at && (
+            <div className={styles.otpNotice} role="status">
+              Your administrator email is already verified ({formatDateTime(user.email_verified_at)}).
+            </div>
+          )}
+          <div className={styles.otpRow}>
+            <Button type="button" variant="secondary" loading={verifyOtpBusy} onClick={handleSendEmailOtp}>
+              {verifyOtpSent ? "Resend 6-digit OTP" : "Send 6-digit OTP to email"}
+            </Button>
+          </div>
+          <Input
+            label="6-digit OTP code"
+            type="text"
+            inputMode="numeric"
+            maxLength={6}
+            placeholder="654321"
+            value={verifyOtpCode}
+            onChange={(event) => setVerifyOtpCode(event.target.value)}
+          />
+          <div className={styles.modalActions}>
+            <Button variant="secondary" disabled={verifyOtpBusy} onClick={() => setVerifyOtpOpen(false)}>
+              Close
+            </Button>
+            <Button type="submit" loading={verifyOtpBusy}>
+              {verifyOtpBusy ? "Verifying…" : "Verify OTP"}
+            </Button>
+          </div>
+        </form>
       </Modal>
     </>
   );

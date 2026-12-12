@@ -371,7 +371,7 @@
   padding: 0 10px;
   border: 1px solid var(--color-border);
   border-radius: 7px;
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-text);
   cursor: pointer;
   font-size: var(--font-size-xs);
@@ -595,26 +595,28 @@
   padding: 10px 12px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
   resize: vertical;
   font-size: var(--font-size-xs);
 }
 
 .privacyCallout {
   padding: 10px 12px;
-  border: 1px solid #bfdbfe;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: #eff6ff;
+  background: var(--color-primary-soft);
 }
 
 .privacyCallout strong {
   display: block;
-  color: #1e3a8a;
+  color: var(--color-primary);
   font-size: var(--font-size-xs);
 }
 
 .privacyCallout p {
   margin: 3px 0 0;
-  color: #2563eb;
+  color: var(--color-text-secondary);
   font-size: 0.6875rem;
 }
 
@@ -746,7 +748,8 @@
   padding: 12px 14px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: #fff;
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
 }
 
 .drawerList > div {
@@ -762,8 +765,10 @@
 
 .drawerList dd {
   margin: 0;
+  color: var(--color-text);
   font-weight: 600;
   text-align: right;
+  overflow-wrap: anywhere;
 }
 
 .verifyBox {
@@ -772,34 +777,34 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
-  border: 1px solid #bfdbfe;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: #eff6ff;
+  background: var(--color-primary-soft);
 }
 
 .verifyBox strong {
   display: block;
-  color: #1e3a8a;
+  color: var(--color-primary);
   font-size: var(--font-size-xs);
 }
 
 .verifyBox p {
   margin: 3px 0 0;
-  color: #2563eb;
+  color: var(--color-text-secondary);
   font-size: 0.6875rem;
 }
 
 .verifyBoxDanger {
-  border-color: #fecaca;
-  background: #fef2f2;
+  border-color: var(--color-danger-banner-border);
+  background: var(--color-danger-banner-bg);
 }
 
 .verifyBoxDanger strong {
-  color: #991b1b;
+  color: var(--color-danger-banner-text);
 }
 
 .verifyBoxDanger p {
-  color: #b91c1c;
+  color: var(--color-danger-banner-text);
 }
 
 .drawerFooter {

@@ -14,9 +14,12 @@ import { useToast } from "@/components/ToastProvider";
 import { createAdmin, getAdmins, updateAdmin } from "@/lib/api";
 import {
   ALL_PERMISSION_KEYS,
+  composeFullName,
   getInitials,
+  isPresetLocked,
   PERMISSIONS,
   RBAC_PRESETS,
+  splitFullName,
   validatePassword,
 } from "@/lib/rbac";
 import styles from "./page.module.css";
@@ -42,8 +45,12 @@ export default function RbacPage() {
   // Create Admin Modal state
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm, setCreateForm] = useState({
-    name: "",
+    first_name: "",
+    middle_name: "",
+    last_name: "",
+    name_extension: "",
     email: "",
+    use_manual_password: false,
     password: "",
     role: "admin",
     preset: "operations_manager",
@@ -57,7 +64,10 @@ export default function RbacPage() {
   // Manage Access Modal state
   const [manageTarget, setManageTarget] = useState(null);
   const [manageForm, setManageForm] = useState({
-    name: "",
+    first_name: "",
+    middle_name: "",
+    last_name: "",
+    name_extension: "",
     role: "admin",
     is_active: true,
     preset: "custom",
@@ -94,8 +104,12 @@ export default function RbacPage() {
 
   function openCreateModal() {
     setCreateForm({
-      name: "",
+      first_name: "",
+      middle_name: "",
+      last_name: "",
+      name_extension: "",
       email: "",
+      use_manual_password: false,
       password: "",
       role: "admin",
       preset: "operations_manager",
@@ -120,13 +134,13 @@ export default function RbacPage() {
 
   function toggleCreatePermission(key) {
     setCreateForm((prev) => {
+      if (isPresetLocked(prev.preset)) return prev;
       const exists = prev.permissions.includes(key);
       const nextPerms = exists ? prev.permissions.filter((p) => p !== key) : [...prev.permissions, key];
       return {
         ...prev,
         role: "admin",
         permissions: nextPerms,
-        preset: detectPreset("admin", nextPerms),
       };
     });
   }
@@ -137,10 +151,17 @@ export default function RbacPage() {
     setCreateErrorMsg("");
 
     const errors = {};
-    if (!createForm.name.trim()) errors.name = "Full name is required.";
+    if (!createForm.first_name.trim()) errors.first_name = "First name is required.";
+    if (!createForm.last_name.trim()) errors.last_name = "Last name is required.";
     if (!createForm.email.trim()) errors.email = "Email address is required.";
-    const pwErr = validatePassword(createForm.password);
-    if (pwErr) errors.password = pwErr;
+    if (createForm.use_manual_password) {
+      const pwErr = validatePassword(createForm.password);
+      if (pwErr) errors.password = pwErr;
+    }
+    if (createForm.role === "admin" && createForm.permissions.length === 0) {
+      setCreateErrorMsg("Select at least one permission or choose a preset.");
+      return;
+    }
     if (createForm.role === "superadmin" && !createForm.current_password) {
       errors.current_password = "Confirm your password to provision a Superadmin account.";
     }
@@ -150,17 +171,23 @@ export default function RbacPage() {
       return;
     }
 
+    const fullName = composeFullName(createForm);
     setCreateSaving(true);
     try {
-      await createAdmin({
-        name: createForm.name.trim(),
+      const res = await createAdmin({
+        name: fullName,
+        first_name: createForm.first_name.trim(),
+        middle_name: createForm.middle_name.trim(),
+        last_name: createForm.last_name.trim(),
+        name_extension: createForm.name_extension.trim(),
         email: createForm.email.trim(),
-        password: createForm.password,
+        password: createForm.use_manual_password ? createForm.password : "",
         role: createForm.role,
+        rbac_preset: createForm.preset,
         permissions: createForm.role === "superadmin" ? ALL_PERMISSION_KEYS : createForm.permissions,
         current_password: createForm.role === "superadmin" ? createForm.current_password : undefined,
       });
-      const msg = `Administrator account created for ${createForm.name.trim()}.`;
+      const msg = res?.message || `Administrator account created for ${fullName}; credentials sent via email.`;
       setNotice(msg);
       showToast({ message: msg, variant: "success" });
       setCreateOpen(false);
@@ -182,12 +209,16 @@ export default function RbacPage() {
 
   function openManageModal(admin) {
     const perms = admin.role === "superadmin" ? [...ALL_PERMISSION_KEYS] : [...(admin.permissions || [])];
+    const parsed = splitFullName(admin.name);
     setManageTarget(admin);
     setManageForm({
-      name: admin.name,
+      first_name: admin.first_name || parsed.first_name,
+      middle_name: admin.middle_name || parsed.middle_name,
+      last_name: admin.last_name || parsed.last_name,
+      name_extension: admin.name_extension || parsed.name_extension,
       role: admin.role,
       is_active: admin.is_active !== false,
-      preset: detectPreset(admin.role, perms),
+      preset: admin.rbac_preset || detectPreset(admin.role, perms),
       permissions: perms,
       current_password: "",
     });
@@ -208,13 +239,13 @@ export default function RbacPage() {
 
   function toggleManagePermission(key) {
     setManageForm((prev) => {
+      if (isPresetLocked(prev.preset)) return prev;
       const exists = prev.permissions.includes(key);
       const nextPerms = exists ? prev.permissions.filter((p) => p !== key) : [...prev.permissions, key];
       return {
         ...prev,
         role: "admin",
         permissions: nextPerms,
-        preset: detectPreset("admin", nextPerms),
       };
     });
   }
@@ -244,9 +275,8 @@ export default function RbacPage() {
     setManageErrorMsg("");
 
     const errors = {};
-    if (!manageForm.name.trim()) {
-      errors.name = "Administrator name is required.";
-    }
+    if (!manageForm.first_name.trim()) errors.first_name = "First name is required.";
+    if (!manageForm.last_name.trim()) errors.last_name = "Last name is required.";
     if (managePrivilegeChanged && !manageForm.current_password) {
       errors.current_password = "Re-enter your Superadmin password to confirm role or permission changes.";
     }
@@ -256,11 +286,17 @@ export default function RbacPage() {
       return;
     }
 
+    const fullName = composeFullName(manageForm);
     setManageSaving(true);
     try {
       const payload = {
-        name: manageForm.name.trim(),
+        name: fullName,
+        first_name: manageForm.first_name.trim(),
+        middle_name: manageForm.middle_name.trim(),
+        last_name: manageForm.last_name.trim(),
+        name_extension: manageForm.name_extension.trim(),
         role: manageForm.role,
+        rbac_preset: manageForm.preset,
         is_active: manageForm.is_active,
         permissions: manageForm.role === "superadmin" ? ALL_PERMISSION_KEYS : manageForm.permissions,
       };
@@ -268,7 +304,7 @@ export default function RbacPage() {
         payload.current_password = manageForm.current_password;
       }
       await updateAdmin(manageTarget.id, payload);
-      const msg = `Updated access for ${manageForm.name.trim()}.`;
+      const msg = `Updated access for ${fullName}.`;
       setNotice(msg);
       showToast({ message: msg, variant: "success" });
       setManageTarget(null);
@@ -440,35 +476,75 @@ export default function RbacPage() {
 
           <div className={styles.twoCol}>
             <Input
-              label="Full name"
-              placeholder="Pedro Reyes"
-              value={createForm.name}
-              onChange={(event) => setCreateForm((prev) => ({ ...prev, name: event.target.value }))}
-              error={createErrors.name}
+              label="First name"
+              placeholder="Pedro"
+              value={createForm.first_name}
+              onChange={(event) => setCreateForm((prev) => ({ ...prev, first_name: event.target.value }))}
+              error={createErrors.first_name}
             />
             <Input
-              label="Email address"
-              type="email"
-              placeholder="pedro@esagip.gov.ph"
-              value={createForm.email}
-              onChange={(event) => setCreateForm((prev) => ({ ...prev, email: event.target.value }))}
-              error={createErrors.email}
+              label="Last name"
+              placeholder="Reyes"
+              value={createForm.last_name}
+              onChange={(event) => setCreateForm((prev) => ({ ...prev, last_name: event.target.value }))}
+              error={createErrors.last_name}
             />
           </div>
 
-          <div>
+          <div className={styles.twoCol}>
             <Input
-              label="Temporary password"
-              type="password"
-              placeholder="Min. 8 characters with letters & numbers"
-              value={createForm.password}
-              onChange={(event) => setCreateForm((prev) => ({ ...prev, password: event.target.value }))}
-              error={createErrors.password}
+              label="Middle name (optional)"
+              placeholder="Santos"
+              value={createForm.middle_name}
+              onChange={(event) => setCreateForm((prev) => ({ ...prev, middle_name: event.target.value }))}
+              error={createErrors.middle_name}
             />
-            <PasswordStrengthMeter password={createForm.password} />
-            <p className={styles.helperText}>
-              At least 8 characters with letters and numbers. New administrators are prompted to set their own personal password on first sign-in.
-            </p>
+            <Input
+              label="Suffix (optional)"
+              placeholder="Jr., Sr., III"
+              value={createForm.name_extension}
+              onChange={(event) => setCreateForm((prev) => ({ ...prev, name_extension: event.target.value }))}
+              error={createErrors.name_extension}
+            />
+          </div>
+
+          <Input
+            label="Gmail / Email address"
+            type="email"
+            placeholder="pedro.reyes@gmail.com"
+            value={createForm.email}
+            onChange={(event) => setCreateForm((prev) => ({ ...prev, email: event.target.value }))}
+            error={createErrors.email}
+          />
+
+          <div className={styles.emailNoticeBox}>
+            <label className={styles.toggleRow}>
+              <input
+                type="checkbox"
+                checked={createForm.use_manual_password}
+                onChange={(event) =>
+                  setCreateForm((prev) => ({ ...prev, use_manual_password: event.target.checked, password: "" }))
+                }
+              />
+              <span>Set temporary password manually instead of auto-generating via Brevo/Gmail</span>
+            </label>
+            {!createForm.use_manual_password ? (
+              <p className={styles.helperText}>
+                A random temporary password and verification instructions will be emailed directly to the administrator&apos;s Gmail (`must_change_password = true`).
+              </p>
+            ) : (
+              <div>
+                <Input
+                  label="Temporary password"
+                  type="password"
+                  placeholder="Min. 8 characters with letters & numbers"
+                  value={createForm.password}
+                  onChange={(event) => setCreateForm((prev) => ({ ...prev, password: event.target.value }))}
+                  error={createErrors.password}
+                />
+                <PasswordStrengthMeter password={createForm.password} />
+              </div>
+            )}
           </div>
 
           <div className={styles.twoCol}>
@@ -484,8 +560,11 @@ export default function RbacPage() {
                 setCreateForm((prev) => ({
                   ...prev,
                   role: nextRole,
-                  preset: nextRole === "superadmin" ? "super_administrator" : detectPreset("admin", prev.permissions),
-                  permissions: nextRole === "superadmin" ? [...ALL_PERMISSION_KEYS] : prev.permissions,
+                  preset: nextRole === "superadmin" ? "super_administrator" : "operations_manager",
+                  permissions:
+                    nextRole === "superadmin"
+                      ? [...ALL_PERMISSION_KEYS]
+                      : RBAC_PRESETS.find((p) => p.id === "operations_manager")?.permissions || [],
                 }));
               }}
             />
@@ -498,19 +577,25 @@ export default function RbacPage() {
           </div>
 
           <div className={styles.permCard}>
-            <h4>Assigned permissions</h4>
+            <div className={styles.permHeader}>
+              <h4>Assigned permissions</h4>
+              {isPresetLocked(createForm.preset) && (
+                <span className={styles.lockedTag}>Locked to preset (select Custom to edit)</span>
+              )}
+            </div>
             <div className={styles.permGrid}>
               {PERMISSIONS.map((perm) => {
                 const checked = createForm.role === "superadmin" || createForm.permissions.includes(perm.key);
+                const locked = createForm.role === "superadmin" || isPresetLocked(createForm.preset);
                 return (
                   <label
                     key={perm.key}
-                    className={`${styles.permItem} ${checked ? styles.permItemChecked : ""}`.trim()}
+                    className={`${styles.permItem} ${checked ? styles.permItemChecked : ""} ${locked ? styles.permItemLocked : ""}`.trim()}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
-                      disabled={createForm.role === "superadmin"}
+                      disabled={locked}
                       onChange={() => toggleCreatePermission(perm.key)}
                     />
                     <span>
@@ -567,10 +652,31 @@ export default function RbacPage() {
 
             <div className={styles.twoCol}>
               <Input
-                label="Full name"
-                value={manageForm.name}
-                onChange={(event) => setManageForm((prev) => ({ ...prev, name: event.target.value }))}
-                error={manageErrors.name}
+                label="First name"
+                value={manageForm.first_name}
+                onChange={(event) => setManageForm((prev) => ({ ...prev, first_name: event.target.value }))}
+                error={manageErrors.first_name}
+              />
+              <Input
+                label="Last name"
+                value={manageForm.last_name}
+                onChange={(event) => setManageForm((prev) => ({ ...prev, last_name: event.target.value }))}
+                error={manageErrors.last_name}
+              />
+            </div>
+
+            <div className={styles.threeCol}>
+              <Input
+                label="Middle name (optional)"
+                value={manageForm.middle_name}
+                onChange={(event) => setManageForm((prev) => ({ ...prev, middle_name: event.target.value }))}
+                error={manageErrors.middle_name}
+              />
+              <Input
+                label="Suffix (optional)"
+                value={manageForm.name_extension}
+                onChange={(event) => setManageForm((prev) => ({ ...prev, name_extension: event.target.value }))}
+                error={manageErrors.name_extension}
               />
               <Select
                 label="Account status"
@@ -598,7 +704,7 @@ export default function RbacPage() {
                   setManageForm((prev) => ({
                     ...prev,
                     role: nextRole,
-                    preset: nextRole === "superadmin" ? "super_administrator" : detectPreset("admin", prev.permissions),
+                    preset: nextRole === "superadmin" ? "super_administrator" : "custom",
                     permissions: nextRole === "superadmin" ? [...ALL_PERMISSION_KEYS] : prev.permissions,
                   }));
                 }}
@@ -612,19 +718,25 @@ export default function RbacPage() {
             </div>
 
             <div className={styles.permCard}>
-              <h4>Assigned permissions</h4>
+              <div className={styles.permHeader}>
+                <h4>Assigned permissions</h4>
+                {isPresetLocked(manageForm.preset) && (
+                  <span className={styles.lockedTag}>Locked to preset (select Custom to edit)</span>
+                )}
+              </div>
               <div className={styles.permGrid}>
                 {PERMISSIONS.map((perm) => {
                   const checked = manageForm.role === "superadmin" || manageForm.permissions.includes(perm.key);
+                  const locked = manageForm.role === "superadmin" || isPresetLocked(manageForm.preset);
                   return (
                     <label
                       key={perm.key}
-                      className={`${styles.permItem} ${checked ? styles.permItemChecked : ""}`.trim()}
+                      className={`${styles.permItem} ${checked ? styles.permItemChecked : ""} ${locked ? styles.permItemLocked : ""}`.trim()}
                     >
                       <input
                         type="checkbox"
                         checked={checked}
-                        disabled={manageForm.role === "superadmin"}
+                        disabled={locked}
                         onChange={() => toggleManagePermission(perm.key)}
                       />
                       <span>

@@ -83,6 +83,9 @@
 .actionCell {
   display: grid;
   gap: 3px;
+  max-width: 380px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .actionCode {
@@ -95,6 +98,8 @@
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
   line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .ipCode {
@@ -118,9 +123,9 @@
   gap: 8px;
   margin-bottom: 12px;
   padding: 6px 12px;
-  border: 1px solid #dbeafe;
+  border: 1px solid var(--color-border);
   border-radius: 999px;
-  background: #eff6ff;
+  background: var(--color-primary-soft);
   color: var(--color-primary);
   font-size: var(--font-size-xs);
   font-weight: 600;

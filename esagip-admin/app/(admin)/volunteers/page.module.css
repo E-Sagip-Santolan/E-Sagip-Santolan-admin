@@ -824,3 +824,98 @@
     grid-template-columns: 1fr;
   }
 }
+
+.idPreviewBtn {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: zoom-in;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.lightboxOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(4px);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 24px;
+}
+
+.lightboxBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #f8fafc;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.lightboxTitle {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lightboxTitle strong {
+  font-size: 1rem;
+}
+
+.lightboxTitle small {
+  color: #cbd5e1;
+  font-size: 0.8rem;
+}
+
+.lightboxControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lightboxBtn {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(30, 41, 59, 0.85);
+  color: #f8fafc;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lightboxBtn:hover {
+  background: rgba(51, 65, 85, 0.95);
+}
+
+.lightboxBtnActive {
+  background: #246bfd;
+  border-color: #246bfd;
+}
+
+.lightboxStage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: 18px 0;
+}
+
+.lightboxImg {
+  max-width: 90vw;
+  max-height: 76vh;
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  transition: transform 0.15s ease;
+  transform-origin: center center;
+}

@@ -31,6 +31,7 @@ const titles = {
   "/community": "Community",
   "/reports": "Reports",
   "/rbac": "RBAC",
+  "/cms": "Site CMS",
   "/activity-logs": "Activity Logs",
   "/change-password": "Account Security",
   "/no-access": "No Access",
@@ -65,6 +66,8 @@ export default function Header() {
   const [verifyOtpMsg, setVerifyOtpMsg] = useState("");
   const [verifyOtpError, setVerifyOtpError] = useState("");
   const [verifyOtpBusy, setVerifyOtpBusy] = useState(false);
+  const [verifiedEmailLocal, setVerifiedEmailLocal] = useState(false);
+  const isEmailVerified = Boolean(user?.email_verified_at || verifiedEmailLocal);
   const googleBtnRef = useRef(null);
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
   const isMockEnv = process.env.NEXT_PUBLIC_USE_MOCK === "true";
@@ -292,6 +295,7 @@ export default function Header() {
     setVerifyOtpError("");
     try {
       const res = await verifyAdminEmailOtp({ otp: verifyOtpCode.trim() });
+      setVerifiedEmailLocal(true);
       setVerifyOtpMsg(res?.message || "Email verified successfully.");
       setVerifyOtpOpen(false);
     } catch (err) {
@@ -474,14 +478,27 @@ export default function Header() {
               >
                 Change password
               </Link>
-              <button
-                type="button"
-                className={styles.menuItem}
-                role="menuitem"
-                onClick={openVerifyEmailModal}
-              >
-                {user?.email_verified_at ? "Email verified ✓" : "Verify email (OTP)"}
-              </button>
+              {isEmailVerified ? (
+                <div
+                  className={`${styles.menuItem} ${styles.menuVerified}`}
+                  role="menuitem"
+                  aria-disabled="true"
+                >
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                  <span>Email verified</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.menuItem}
+                  role="menuitem"
+                  onClick={openVerifyEmailModal}
+                >
+                  Verify email (OTP)
+                </button>
+              )}
               <button
                 type="button"
                 className={`${styles.menuItem} ${styles.menuDanger}`}

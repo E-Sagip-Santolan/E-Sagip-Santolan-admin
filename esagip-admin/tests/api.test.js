@@ -628,3 +628,19 @@ test("Web fixes: Santolan map bounds, dark drawer, table wrapping, collapsible s
   assert.ok(readinessSource.includes("recommended_count"));
   assert.ok(readinessSource.includes("formatMonthLabel"));
 });
+
+test("Superadmin CMS: API helpers, /cms page superadmin guard, and Sidebar link", () => {
+  const apiSource = fs.readFileSync(path.join(__dirname, "..", "lib", "api.js"), "utf8");
+  assert.ok(apiSource.includes("export async function getPublicAppConfig("));
+  assert.ok(apiSource.includes("export async function getCmsSettings("));
+  assert.ok(apiSource.includes("export async function updateCmsSettings("));
+  assert.ok(apiSource.includes("/api/app-config"));
+  assert.ok(apiSource.includes("/api/admin/cms"));
+
+  const sidebarSource = fs.readFileSync(path.join(__dirname, "..", "components", "Sidebar.js"), "utf8");
+  assert.ok(sidebarSource.includes('href: "/cms"') && sidebarSource.includes('permission: "superadmin_only"'));
+
+  const cmsSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "cms", "page.js"), "utf8");
+  assert.ok(cmsSource.includes('can("superadmin_only"'));
+  assert.ok(cmsSource.includes("updateCmsSettings"));
+});

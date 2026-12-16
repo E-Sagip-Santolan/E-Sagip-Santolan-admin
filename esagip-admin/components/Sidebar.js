@@ -27,6 +27,7 @@ const workspaceLinks = [
 
 const adminLinks = [
   { label: "RBAC", href: "/rbac", icon: "access", permission: "superadmin_only" },
+  { label: "Site CMS", href: "/cms", icon: "community", permission: "superadmin_only" },
   { label: "Activity Logs", href: "/activity-logs", icon: "logs", permission: "activity_logs" },
 ];
 

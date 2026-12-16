@@ -3378,3 +3378,69 @@ export async function postAdminChat({ message }) {
     throw err;
   }
 }
+
+// Superadmin CMS Settings
+let mockCmsSettings = [
+  { key: "org_name", group: "branding", label: "Organization Name", value: "Barangay Santolan BDRRMC", value_type: "text", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "app_tagline", group: "branding", label: "Application Tagline", value: "Where Help Meets Hope", value_type: "text", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "org_address", group: "branding", label: "Office Address", value: "Barangay Santolan Hall, Pasig City", value_type: "text", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "org_hotline", group: "branding", label: "Primary Command Center Hotline", value: "(02) 8551 5409", value_type: "text", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "primary_color", group: "branding", label: "Primary Brand Color", value: "#246BFD", value_type: "color", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "admin_welcome_subject", group: "letters", label: "Admin Account Welcome Email Subject", value: "Your E-Sagip Administrator Account", value_type: "text", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "admin_welcome_body", group: "letters", label: "Admin Account Welcome Email Body", value: "Welcome to E-Sagip. Sign in to the Admin Portal using your assigned email and temporary password, then change your password on first login.", value_type: "textarea", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "volunteer_approved_message", group: "letters", label: "Volunteer Approval Message", value: "Your volunteer registration has been approved by Barangay Santolan BDRRMC. You may now join operations and access readiness training.", value_type: "textarea", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "volunteer_rejected_default", group: "letters", label: "Default Volunteer Rejection Note", value: "Please upload a clearer photo of your valid government/school ID and live selfie, then resubmit your application.", value_type: "textarea", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "certificate_title", group: "letters", label: "Service-Hour E-Certificate Title", value: "Service-Hour E-Certificate", value_type: "text", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "certificate_body_template", group: "letters", label: "Service-Hour E-Certificate Body Template", value: "This certifies that {name} ({code}) has rendered {hours} confirmed volunteer hours across {operations} operations.", value_type: "textarea", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "certificate_signatory_name", group: "letters", label: "Certificate Signatory Name", value: "Barangay Santolan BDRRMC Coordinator", value_type: "text", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "certificate_signatory_title", group: "letters", label: "Certificate Signatory Title", value: "Disaster Risk Reduction & Management Office", value_type: "text", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "privacy_notice_en", group: "legal", label: "RA 10173 Data Privacy Notice (English)", value: "Barangay Santolan BDRRMC collects your name, email, contact number, Santolan address, birthdate, skills, and valid ID solely to verify 18+ residency and coordinate disaster response under RA 10173.", value_type: "textarea", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "privacy_notice_fil", group: "legal", label: "RA 10173 Data Privacy Notice (Filipino)", value: "Kinokolekta ng Barangay Santolan BDRRMC ang iyong pangalan, email, numero, tirahan sa Santolan, kaarawan, kasanayan, at valid ID para lamang sa pagberipika ng 18+ na residente at koordinasyon ng pagtugon sa sakuna sa ilalim ng RA 10173.", value_type: "textarea", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "safety_reminder_default", group: "legal", label: "Default Operation Safety Reminder", value: "Wear closed shoes and protective gloves, stay with your assigned team lead, and prioritize personal safety at all times.", value_type: "textarea", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "guide_welcome_message", group: "legal", label: "E-Sagip Guide Welcome Message", value: "Ask me about Barangay Santolan preparedness tips, evacuation centers, emergency hotlines, or how to use E-Sagip. For active emergencies, call 911.", value_type: "textarea", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "min_volunteer_age", group: "rules", label: "Minimum Volunteer Age", value: "18", value_type: "integer", updated_at: "2026-12-16T08:00:00+08:00" },
+  { key: "id_retention_days", group: "rules", label: "Valid ID Retention Days (RA 10173)", value: "30", value_type: "integer", updated_at: "2026-12-16T08:00:00+08:00" },
+];
+
+export async function getPublicAppConfig() {
+  if (isMockMode()) {
+    const grouped = { branding: {}, letters: {}, legal: {}, rules: {} };
+    mockCmsSettings.forEach((item) => {
+      grouped[item.group][item.key] = item.value_type === "integer" ? Number(item.value) : item.value;
+    });
+    return { data: grouped, message: "OK" };
+  }
+  return apiRequest("/api/app-config", { auth: false });
+}
+
+export async function getCmsSettings() {
+  if (isMockMode()) {
+    return { data: mockCmsSettings.map((item) => ({ ...item })), message: "OK" };
+  }
+  return apiRequest("/api/admin/cms");
+}
+
+export async function updateCmsSettings(settings) {
+  const list = Array.isArray(settings) ? settings : [];
+  if (!list.length) {
+    throw new ApiError("Select at least one setting to update.", {
+      status: 422,
+      errors: { settings: ["At least one setting is required."] },
+    });
+  }
+  if (isMockMode()) {
+    const nowIso = new Date().toISOString();
+    const map = new Map(list.map((s) => [s.key, s.value]));
+    mockCmsSettings = mockCmsSettings.map((item) =>
+      map.has(item.key)
+        ? { ...item, value: map.get(item.key) === null ? null : String(map.get(item.key)).trim(), updated_at: nowIso }
+        : item,
+    );
+    appendMockActivityLog("cms_updated", "System", `Updated CMS settings: ${list.map((s) => s.key).join(", ")}`);
+    return { data: mockCmsSettings.map((item) => ({ ...item })), message: "CMS settings updated." };
+  }
+  return apiRequest("/api/admin/cms", {
+    method: "PUT",
+    body: { settings: list },
+  });
+}

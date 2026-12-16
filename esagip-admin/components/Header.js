@@ -30,6 +30,7 @@ const titles = {
   "/community": "Community",
   "/reports": "Reports",
   "/rbac": "RBAC",
+  "/cms": "Site CMS",
   "/activity-logs": "Activity Logs",
   "/change-password": "Account Security",
   "/no-access": "No Access",

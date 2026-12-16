@@ -3276,6 +3276,42 @@ export async function verifyAdminEmailOtp({ otp }) {
   return payload;
 }
 
+export async function linkAdminGoogleAccount({ id_token }) {
+  const cleanToken = String(id_token || "").trim();
+  if (!cleanToken) {
+    throw new ApiError("Google ID token is required.", { status: 422 });
+  }
+  if (isMockMode()) {
+    const session = getSession();
+    const verifiedAt = new Date().toISOString();
+    if (session?.user) {
+      updateSessionUser({
+        ...session.user,
+        google_linked: true,
+        email_verified_at: session.user.email_verified_at || verifiedAt,
+      });
+    }
+    appendMockActivityLog("google_linked", "Auth", "Administrator email verified via Google account.");
+    return {
+      data: { google_linked: true, email_verified_at: verifiedAt },
+      message: "Google account linked and email verified.",
+    };
+  }
+  const payload = await apiRequest("/api/me/google/link", {
+    method: "POST",
+    body: { id_token: cleanToken },
+  });
+  const session = getSession();
+  if (session?.user) {
+    updateSessionUser({
+      ...session.user,
+      google_linked: true,
+      email_verified_at: payload?.data?.email_verified_at || session.user.email_verified_at || new Date().toISOString(),
+    });
+  }
+  return payload;
+}
+
 // Internal Admin / Coordinator Chat
 let mockAdminChats = [
   {

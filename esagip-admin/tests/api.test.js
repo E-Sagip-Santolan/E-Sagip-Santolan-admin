@@ -591,7 +591,7 @@ test("Web fixes: Santolan map bounds, dark drawer, table wrapping, collapsible s
   assert.ok(apiSource.includes("export async function postAdminChat("));
 
   const tableCss = fs.readFileSync(path.join(__dirname, "..", "components", "Table.module.css"), "utf8");
-  assert.ok(tableCss.includes("overflow-wrap: anywhere"));
+  assert.ok(tableCss.includes("overflow-wrap: break-word"));
 
   const volCss = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "volunteers", "page.module.css"), "utf8");
   assert.ok(!volCss.includes("background: #fff;"), "Volunteer details drawerList must not hardcode white background");

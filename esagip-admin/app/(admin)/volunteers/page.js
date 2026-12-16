@@ -113,6 +113,7 @@ export default function VolunteersPage() {
 
   // Valid ID + live selfie preview state (fetched via /id-document and /selfie)
   const [idDocState, setIdDocState] = useState({ volunteerId: null, url: null, selfieUrl: null, loading: false, error: "" });
+  const [lightbox, setLightbox] = useState({ open: false, kind: "id", volunteerName: "", zoom: 1 });
 
   const [reloadTick, setReloadTick] = useState(0);
   const handledReviewQueryRef = useRef(false);
@@ -315,6 +316,21 @@ export default function VolunteersPage() {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [detailTarget]);
+
+  useEffect(() => {
+    if (!lightbox.open) return undefined;
+    function onKeyDown(event) {
+      if (event.key === "Escape") {
+        setLightbox((prev) => ({ ...prev, open: false }));
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [lightbox.open]);
+
+  function openLightbox(kind, volunteerName) {
+    setLightbox({ open: true, kind, volunteerName: volunteerName || "Volunteer", zoom: 1 });
+  }
 
   function openReview(volunteer) {
     setDetailTarget(null);
@@ -783,12 +799,11 @@ export default function VolunteersPage() {
                 {idDocState.loading && idDocState.volunteerId === reviewTarget.id ? (
                   <span className={styles.idPreviewPlaceholder}>Loading valid ID &amp; selfie…</span>
                 ) : idDocState.url && idDocState.volunteerId === reviewTarget.id ? (
-                  <a
-                    href={idDocState.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.idPreviewLink}
-                    title="Open full-size valid ID in new tab"
+                  <button
+                    type="button"
+                    className={styles.idPreviewBtn}
+                    title="Click to inspect valid ID in lightbox"
+                    onClick={() => openLightbox("id", reviewTarget.name)}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -796,8 +811,8 @@ export default function VolunteersPage() {
                       alt={`Valid ID submitted by ${reviewTarget.name}`}
                       className={styles.idPreviewImg}
                     />
-                    <span className={styles.idPreviewCaption}>Open full ID image ↗</span>
-                  </a>
+                    <span className={styles.idPreviewCaption}>Inspect valid ID (Lightbox) ⤢</span>
+                  </button>
                 ) : idDocState.error && idDocState.volunteerId === reviewTarget.id ? (
                   <span className={styles.idPreviewPlaceholder}>{idDocState.error}</span>
                 ) : (
@@ -809,12 +824,11 @@ export default function VolunteersPage() {
 
               {idDocState.selfieUrl && idDocState.volunteerId === reviewTarget.id && (
                 <div className={styles.idPreviewFrame}>
-                  <a
-                    href={idDocState.selfieUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.idPreviewLink}
-                    title="Open full-size live selfie in new tab"
+                  <button
+                    type="button"
+                    className={styles.idPreviewBtn}
+                    title="Click to inspect live selfie in lightbox"
+                    onClick={() => openLightbox("selfie", reviewTarget.name)}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -822,8 +836,8 @@ export default function VolunteersPage() {
                       alt={`Live selfie submitted by ${reviewTarget.name}`}
                       className={styles.idPreviewImg}
                     />
-                    <span className={styles.idPreviewCaption}>Live selfie · Open full image ↗</span>
-                  </a>
+                    <span className={styles.idPreviewCaption}>Live selfie · Inspect in Lightbox ⤢</span>
+                  </button>
                 </div>
               )}
 
@@ -1032,11 +1046,10 @@ export default function VolunteersPage() {
                   {idDocState.loading && idDocState.volunteerId === detailTarget.id ? (
                     <span className={styles.mutedText}>Loading valid ID…</span>
                   ) : idDocState.url && idDocState.volunteerId === detailTarget.id ? (
-                    <a
-                      href={idDocState.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={styles.drawerIdLink}
+                    <button
+                      type="button"
+                      className={styles.idPreviewBtn}
+                      onClick={() => openLightbox("id", detailTarget.name)}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -1044,8 +1057,8 @@ export default function VolunteersPage() {
                         alt={`Valid ID submitted by ${detailTarget.name}`}
                         className={styles.drawerIdImg}
                       />
-                      <span>Open full image ↗</span>
-                    </a>
+                      <span>Inspect in Lightbox ⤢</span>
+                    </button>
                   ) : (
                     <span className={styles.mutedText}>
                       {idDocState.error || "No valid ID photo uploaded (or purged after 30-day RA 10173 retention)."}
@@ -1164,6 +1177,93 @@ export default function VolunteersPage() {
               )}
             </footer>
           </aside>
+        </div>
+      )}
+      {lightbox.open && (
+        <div
+          className={styles.lightboxOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Volunteer ID and selfie lightbox"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setLightbox((prev) => ({ ...prev, open: false }));
+            }
+          }}
+        >
+          <div className={styles.lightboxBar}>
+            <div className={styles.lightboxTitle}>
+              <strong>
+                {lightbox.volunteerName} — {lightbox.kind === "selfie" ? "Live Selfie" : "Submitted Valid ID"}
+              </strong>
+              <small>Press Esc or click outside to close · Zoom {Math.round(lightbox.zoom * 100)}%</small>
+            </div>
+            <div className={styles.lightboxControls}>
+              {idDocState.url && (
+                <button
+                  type="button"
+                  className={`${styles.lightboxBtn} ${lightbox.kind === "id" ? styles.lightboxBtnActive : ""}`}
+                  onClick={() => setLightbox((prev) => ({ ...prev, kind: "id", zoom: 1 }))}
+                >
+                  Valid ID
+                </button>
+              )}
+              {idDocState.selfieUrl && (
+                <button
+                  type="button"
+                  className={`${styles.lightboxBtn} ${lightbox.kind === "selfie" ? styles.lightboxBtnActive : ""}`}
+                  onClick={() => setLightbox((prev) => ({ ...prev, kind: "selfie", zoom: 1 }))}
+                >
+                  Live Selfie
+                </button>
+              )}
+              <button
+                type="button"
+                className={styles.lightboxBtn}
+                onClick={() => setLightbox((prev) => ({ ...prev, zoom: Math.max(0.5, Number((prev.zoom - 0.25).toFixed(2))) }))}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className={styles.lightboxBtn}
+                onClick={() => setLightbox((prev) => ({ ...prev, zoom: 1 }))}
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                className={styles.lightboxBtn}
+                onClick={() => setLightbox((prev) => ({ ...prev, zoom: Math.min(3, Number((prev.zoom + 0.25).toFixed(2))) }))}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                className={styles.lightboxBtn}
+                onClick={() => setLightbox((prev) => ({ ...prev, open: false }))}
+              >
+                Close ✕
+              </button>
+            </div>
+          </div>
+
+          <div
+            className={styles.lightboxStage}
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                setLightbox((prev) => ({ ...prev, open: false }));
+              }
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightbox.kind === "selfie" ? idDocState.selfieUrl : idDocState.url}
+              alt={`${lightbox.kind === "selfie" ? "Live selfie" : "Valid ID"} for ${lightbox.volunteerName}`}
+              className={styles.lightboxImg}
+              style={{ transform: `scale(${lightbox.zoom})` }}
+            />
+          </div>
         </div>
       )}
     </div>

@@ -5,6 +5,8 @@ import { useAuth } from "@/components/AuthProvider";
 import Badge from "@/components/Badge";
 import Button from "@/components/Button";
 import Card from "@/components/Card";
+import Icon from "@/components/Icon";
+import Modal from "@/components/Modal";
 import NoAccess from "@/components/NoAccess";
 import { useToast } from "@/components/ToastProvider";
 import { getCmsSettings, updateCmsSettings } from "@/lib/api";
@@ -26,6 +28,8 @@ export default function CmsSettingsPage() {
   const [activeGroup, setActiveGroup] = useState("branding");
   const [items, setItems] = useState([]);
   const [draftValues, setDraftValues] = useState({});
+  const [focusedKey, setFocusedKey] = useState(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -64,6 +68,11 @@ export default function CmsSettingsPage() {
       .filter((item) => (draftValues[item.key] ?? "") !== (item.value ?? ""))
       .map((item) => ({ key: item.key, value: draftValues[item.key] ?? "" }));
   }, [items, draftValues]);
+
+  const dirtyKeySet = useMemo(
+    () => new Set(dirtyEntries.map((entry) => entry.key)),
+    [dirtyEntries],
+  );
 
   const groupItems = useMemo(
     () => items.filter((item) => item.group === activeGroup),
@@ -141,8 +150,15 @@ export default function CmsSettingsPage() {
     }
   }
 
+  function hlClass(key) {
+    if (focusedKey === key) return `${styles.hlBox} ${styles.hlFocused}`;
+    if (dirtyKeySet.has(key)) return `${styles.hlBox} ${styles.hlChanged}`;
+    return styles.hlBox;
+  }
+
   const orgName = draftValues.org_name || "Barangay Santolan BDRRMC";
   const tagline = draftValues.app_tagline || "Where Help Meets Hope";
+  const orgAddress = draftValues.org_address || "Barangay Santolan Hall, Pasig City";
   const hotline = draftValues.org_hotline || "(02) 8551 5409";
   const primaryColor = /^#[0-9A-Fa-f]{6}$/.test(draftValues.primary_color || "")
     ? draftValues.primary_color
@@ -182,6 +198,14 @@ export default function CmsSettingsPage() {
           <Button
             type="button"
             variant="secondary"
+            disabled={loading}
+            onClick={() => setPreviewOpen(true)}
+          >
+            Live Preview
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
             disabled={!dirtyEntries.length || saving}
             onClick={handleResetDraft}
           >
@@ -204,108 +228,239 @@ export default function CmsSettingsPage() {
         </div>
       )}
 
-      <div className={styles.grid}>
-        <Card
-          title={GROUPS.find((g) => g.id === activeGroup)?.label || "Settings"}
-          subtitle="Superadmin-only customization for app branding, letters, legal notices, and rules."
-        >
-          {loading ? (
-            <p className={styles.hintText}>Loading CMS settings…</p>
-          ) : (
-            <form className={styles.fieldList} onSubmit={handleSave}>
-              {groupItems.map((item) => {
-                const value = draftValues[item.key] ?? "";
-                const fieldErr = fieldErrors[item.key];
-                return (
-                  <div key={item.key} className={styles.field}>
-                    <div className={styles.labelRow}>
+      <Card
+        title={GROUPS.find((g) => g.id === activeGroup)?.label || "Settings"}
+        subtitle="Edit any field below, then click Live Preview to see your changes highlighted in context."
+      >
+        {loading ? (
+          <p className={styles.hintText}>Loading CMS settings…</p>
+        ) : (
+          <form className={styles.fieldList} onSubmit={handleSave}>
+            {groupItems.map((item) => {
+              const value = draftValues[item.key] ?? "";
+              const fieldErr = fieldErrors[item.key];
+              const isDirty = dirtyKeySet.has(item.key);
+              const isFocused = focusedKey === item.key;
+              const fieldCls = `${styles.field} ${isFocused ? styles.fieldFocused : isDirty ? styles.fieldDirty : ""}`.trim();
+
+              return (
+                <div key={item.key} className={fieldCls}>
+                  <div className={styles.labelRow}>
+                    <div className={styles.labelLeft}>
                       <label htmlFor={`cms-${item.key}`} className={styles.label}>
                         {item.label}
                       </label>
-                      <span className={styles.keyTag}>{item.key}</span>
+                      {isDirty && <Badge variant="warning">Edited</Badge>}
+                      {isFocused && <Badge variant="primary">Editing</Badge>}
                     </div>
+                    <span className={styles.keyTag}>{item.key}</span>
+                  </div>
 
-                    {item.value_type === "textarea" ? (
-                      <textarea
-                        id={`cms-${item.key}`}
-                        className={styles.textarea}
-                        value={value}
-                        onChange={(e) => handleChange(item.key, e.target.value)}
-                      />
-                    ) : item.value_type === "color" ? (
-                      <div className={styles.colorRow}>
-                        <input
-                          type="color"
-                          aria-label={`${item.label} color picker`}
-                          className={styles.colorPicker}
-                          value={/^#[0-9A-Fa-f]{6}$/.test(value) ? value : "#246BFD"}
-                          onChange={(e) => handleChange(item.key, e.target.value.toUpperCase())}
-                        />
-                        <input
-                          id={`cms-${item.key}`}
-                          type="text"
-                          className={styles.input}
-                          value={value}
-                          maxLength={7}
-                          onChange={(e) => handleChange(item.key, e.target.value)}
-                        />
-                      </div>
-                    ) : item.value_type === "integer" ? (
+                  {item.value_type === "textarea" ? (
+                    <textarea
+                      id={`cms-${item.key}`}
+                      className={styles.textarea}
+                      value={value}
+                      onFocus={() => setFocusedKey(item.key)}
+                      onChange={(e) => handleChange(item.key, e.target.value)}
+                    />
+                  ) : item.value_type === "color" ? (
+                    <div className={styles.colorRow}>
                       <input
-                        id={`cms-${item.key}`}
-                        type="number"
-                        min={1}
-                        max={3650}
-                        className={styles.input}
-                        value={value}
-                        onChange={(e) => handleChange(item.key, e.target.value)}
+                        type="color"
+                        aria-label={`${item.label} color picker`}
+                        className={styles.colorPicker}
+                        value={/^#[0-9A-Fa-f]{6}$/.test(value) ? value : "#246BFD"}
+                        onFocus={() => setFocusedKey(item.key)}
+                        onChange={(e) => handleChange(item.key, e.target.value.toUpperCase())}
                       />
-                    ) : (
                       <input
                         id={`cms-${item.key}`}
                         type="text"
                         className={styles.input}
                         value={value}
+                        maxLength={7}
+                        onFocus={() => setFocusedKey(item.key)}
                         onChange={(e) => handleChange(item.key, e.target.value)}
                       />
-                    )}
+                    </div>
+                  ) : item.value_type === "integer" ? (
+                    <input
+                      id={`cms-${item.key}`}
+                      type="number"
+                      min={1}
+                      max={3650}
+                      className={styles.input}
+                      value={value}
+                      onFocus={() => setFocusedKey(item.key)}
+                      onChange={(e) => handleChange(item.key, e.target.value)}
+                    />
+                  ) : (
+                    <input
+                      id={`cms-${item.key}`}
+                      type="text"
+                      className={styles.input}
+                      value={value}
+                      onFocus={() => setFocusedKey(item.key)}
+                      onChange={(e) => handleChange(item.key, e.target.value)}
+                    />
+                  )}
 
-                    {fieldErr && <span className={styles.fieldError}>{fieldErr}</span>}
-                  </div>
-                );
-              })}
-            </form>
-          )}
-        </Card>
+                  {fieldErr && <span className={styles.fieldError}>{fieldErr}</span>}
+                </div>
+              );
+            })}
+          </form>
+        )}
+      </Card>
 
-        <Card
-          title="Live Preview"
-          subtitle="Preview how your branding and certificate wording appear to volunteers."
-        >
-          <div className={styles.previewBox}>
-            <div className={styles.brandPreview} style={{ background: primaryColor }}>
-              <strong>{orgName}</strong>
-              <span>{tagline}</span>
-              <small>Hotline: {hotline}</small>
+      <Modal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title={`Live Preview — ${GROUPS.find((g) => g.id === activeGroup)?.label || "CMS"}`}
+        subtitle="Highlighted boxes show the exact fields you edited (amber) or last focused (blue)."
+        icon={<Icon name="community" />}
+        size="wide"
+      >
+        <div className={styles.previewModalBody}>
+          <div className={styles.previewLegend}>
+            <div className={styles.tabs}>
+              {GROUPS.map((group) => (
+                <button
+                  key={group.id}
+                  type="button"
+                  className={`${styles.tabBtn} ${activeGroup === group.id ? styles.tabBtnActive : ""}`}
+                  onClick={() => setActiveGroup(group.id)}
+                >
+                  {group.label}
+                </button>
+              ))}
             </div>
+            <span>
+              {dirtyEntries.length
+                ? `${dirtyEntries.length} pending change(s) highlighted`
+                : "No unsaved changes yet"}
+            </span>
+          </div>
 
-            <div className={styles.certPreview}>
-              <small>{orgName.toUpperCase()}</small>
-              <h4>{certTitle}</h4>
-              <p>{certBody}</p>
-              <div className={styles.certSignatory}>
-                <strong>{draftValues.certificate_signatory_name || "Coordinator"}</strong>
-                <span>{draftValues.certificate_signatory_title || "DRRMO"}</span>
+          {activeGroup === "branding" && (
+            <div className={styles.brandPreview} style={{ background: primaryColor }}>
+              <div className={hlClass("org_name")}>
+                <strong>{orgName}</strong>
+              </div>
+              <div className={hlClass("app_tagline")}>
+                <span>{tagline}</span>
+              </div>
+              <div className={hlClass("org_address")}>
+                <small>Address: {orgAddress}</small>
+              </div>
+              <div className={hlClass("org_hotline")}>
+                <small>Hotline: {hotline}</small>
+              </div>
+              <div className={hlClass("primary_color")}>
+                <small>Theme Accent: {primaryColor}</small>
               </div>
             </div>
+          )}
 
-            <p className={styles.hintText}>
-              Supported certificate placeholders: <code>{"{name}"}</code>, <code>{"{code}"}</code>,{" "}
-              <code>{"{hours}"}</code>, <code>{"{operations}"}</code>.
-            </p>
+          {activeGroup === "letters" && (
+            <>
+              <div className={styles.certPreview}>
+                <small>{orgName.toUpperCase()}</small>
+                <h4 className={hlClass("certificate_title")}>{certTitle}</h4>
+                <p className={hlClass("certificate_body_template")}>{certBody}</p>
+                <div className={styles.certSignatory}>
+                  <strong className={hlClass("certificate_signatory_name")}>
+                    {draftValues.certificate_signatory_name || "Coordinator"}
+                  </strong>
+                  <span className={hlClass("certificate_signatory_title")}>
+                    {draftValues.certificate_signatory_title || "DRRMO"}
+                  </span>
+                </div>
+              </div>
+
+              <div className={styles.previewGrid}>
+                <div className={styles.previewCard}>
+                  <h4>Admin Welcome Email</h4>
+                  <p className={hlClass("admin_welcome_subject")}>
+                    <strong>Subject:</strong> {draftValues.admin_welcome_subject || "—"}
+                  </p>
+                  <p className={hlClass("admin_welcome_body")}>
+                    {draftValues.admin_welcome_body || "—"}
+                  </p>
+                </div>
+                <div className={styles.previewCard}>
+                  <h4>Volunteer Approval &amp; Rejection</h4>
+                  <p className={hlClass("volunteer_approved_message")}>
+                    <strong>Approved:</strong> {draftValues.volunteer_approved_message || "—"}
+                  </p>
+                  <p className={hlClass("volunteer_rejected_default")}>
+                    <strong>Default Reject Note:</strong> {draftValues.volunteer_rejected_default || "—"}
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
+
+          {activeGroup === "legal" && (
+            <div className={styles.previewGrid}>
+              <div className={styles.previewCard}>
+                <h4>Data Privacy Notice (English)</h4>
+                <p className={hlClass("privacy_notice_en")}>
+                  {draftValues.privacy_notice_en || "—"}
+                </p>
+              </div>
+              <div className={styles.previewCard}>
+                <h4>Data Privacy Notice (Filipino)</h4>
+                <p className={hlClass("privacy_notice_fil")}>
+                  {draftValues.privacy_notice_fil || "—"}
+                </p>
+              </div>
+              <div className={styles.previewCard}>
+                <h4>Default Safety Reminder</h4>
+                <p className={hlClass("safety_reminder_default")}>
+                  {draftValues.safety_reminder_default || "—"}
+                </p>
+              </div>
+              <div className={styles.previewCard}>
+                <h4>E-Sagip Guide Welcome</h4>
+                <p className={hlClass("guide_welcome_message")}>
+                  {draftValues.guide_welcome_message || "—"}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {activeGroup === "rules" && (
+            <div className={styles.previewGrid}>
+              <div className={styles.previewCard}>
+                <h4>Volunteer Eligibility Rule</h4>
+                <p className={hlClass("min_volunteer_age")}>
+                  Applicants must be at least <strong>{draftValues.min_volunteer_age || "18"}</strong> years old to register.
+                </p>
+              </div>
+              <div className={styles.previewCard}>
+                <h4>RA 10173 ID Retention</h4>
+                <p className={hlClass("id_retention_days")}>
+                  Uploaded valid IDs and selfies are automatically purged after{" "}
+                  <strong>{draftValues.id_retention_days || "30"}</strong> days.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className={styles.actions}>
+            <Button type="button" variant="secondary" onClick={() => setPreviewOpen(false)}>
+              Close Preview
+            </Button>
+            {dirtyEntries.length > 0 && (
+              <Button type="button" loading={saving} onClick={handleSave}>
+                {saving ? "Saving…" : "Save Changes"}
+              </Button>
+            )}
           </div>
-        </Card>
-      </div>
+        </div>
+      </Modal>
     </div>
   );
 }

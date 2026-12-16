@@ -523,9 +523,9 @@ test("Day 2-4 upgrades: MCDA ranking, QR verify, readiness analytics, hazard tri
   ]) {
     assert.ok(apiSource.includes(`export async function ${fnName}(`), `Missing helper ${fnName} in lib/api.js`);
   }
-  assert.ok(apiSource.includes("/api/verify/"));
+  assert.ok(apiSource.includes("/api/verify/certificates/"));
   assert.ok(apiSource.includes("/api/admin/analytics/readiness"));
-  assert.ok(apiSource.includes("/api/admin/hazards"));
+  assert.ok(apiSource.includes("/api/admin/field-reports"));
   assert.ok(apiSource.includes("/api/community/map"));
   assert.ok(apiSource.includes("/api/notifications"));
   assert.ok(apiSource.includes("ESAGIP-CERT-2026-0001"));

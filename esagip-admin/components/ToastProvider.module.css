@@ -110,7 +110,7 @@
   padding: 5px 10px;
   border: 1px solid currentColor;
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: var(--color-surface);
   color: inherit;
   cursor: pointer;
   font-size: 0.72rem;

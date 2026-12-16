@@ -220,6 +220,27 @@
   margin-top: 4px;
 }
 
+.forgotRow {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -6px;
+}
+
+.linkBtn {
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 0;
+  text-align: center;
+}
+
+.linkBtn:hover {
+  text-decoration: underline;
+}
+
 .footnote {
   margin: 18px 0 0;
   color: var(--color-text-muted);

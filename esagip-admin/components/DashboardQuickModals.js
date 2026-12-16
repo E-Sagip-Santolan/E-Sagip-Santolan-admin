@@ -8,6 +8,7 @@ import Button from "@/components/Button";
 import Icon from "@/components/Icon";
 import Input from "@/components/Input";
 import Modal from "@/components/Modal";
+import OperationFormFields from "@/components/OperationFormFields";
 import ScanPaperOperationPanel, { toManilaDatetimeLocal } from "@/components/ScanPaperOperationPanel";
 import Select from "@/components/Select";
 import { useToast } from "@/components/ToastProvider";
@@ -19,11 +20,19 @@ import {
   getSkills,
   getVolunteerIdDocumentUrl,
   getVolunteers,
+  getZones,
   publishCommunityItem,
   regenerateCheckinCode,
   rejectVolunteer,
 } from "@/lib/api";
 import { invalidateCache } from "@/lib/cache";
+import {
+  DEFAULT_ZONES,
+  applyExtractedOperationToForm,
+  buildFreshOperationForm,
+  buildOperationPayload,
+  validateOperationForm,
+} from "@/lib/operationsConfig";
 import {
   calculateAge,
   formatAvailability,
@@ -33,29 +42,11 @@ import {
 } from "@/lib/rbac";
 import styles from "./DashboardQuickModals.module.css";
 
-const DEFAULT_SAFETY_REMINDER =
-  "Wear appropriate protective gear, bring drinking water, and follow Barangay Santolan BDRRMC coordinator instructions at all times.";
-
 const ITEM_TYPE_OPTIONS = [
   { value: "advisory", label: "Advisory" },
   { value: "announcement", label: "Announcement" },
   { value: "emergency_alert", label: "Emergency alert" },
 ];
-
-function toDatetimeLocal(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function defaultStartEnd() {
-  const start = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  start.setMinutes(0, 0, 0);
-  const end = new Date(start.getTime() + 4 * 60 * 60 * 1000);
-  return { starts_at: toDatetimeLocal(start.toISOString()), ends_at: toDatetimeLocal(end.toISOString()) };
-}
 
 function formatCode(code) {
   const digits = String(code || "").replace(/\s+/g, "");
@@ -79,24 +70,11 @@ function formatScheduleRange(startsAt, endsAt) {
 /* ============================================================================
  * 1. Create Operation Quick Modal
  * ========================================================================== */
-function buildFreshOperationForm() {
-  const { starts_at, ends_at } = defaultStartEnd();
-  return {
-    title: "",
-    description: "",
-    location: "",
-    starts_at,
-    ends_at,
-    volunteer_slots: "20",
-    safety_reminder: DEFAULT_SAFETY_REMINDER,
-    skills: [],
-  };
-}
-
 export function CreateOperationQuickModal({ open, onClose, onSuccess }) {
   const { showToast } = useToast();
   const [skills, setSkills] = useState([]);
-  const [formState, setFormState] = useState(buildFreshOperationForm);
+  const [zones, setZones] = useState(DEFAULT_ZONES);
+  const [formState, setFormState] = useState(() => buildFreshOperationForm({ defaultSlots: "20" }));
   const [formErrors, setFormErrors] = useState({});
   const [formErrorMsg, setFormErrorMsg] = useState("");
   const [saving, setSaving] = useState(false);
@@ -109,6 +87,11 @@ export function CreateOperationQuickModal({ open, onClose, onSuccess }) {
         if (active && Array.isArray(res?.data)) setSkills(res.data);
       })
       .catch(() => {});
+    getZones()
+      .then((res) => {
+        if (active && Array.isArray(res?.data) && res.data.length > 0) setZones(res.data);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -116,7 +99,7 @@ export function CreateOperationQuickModal({ open, onClose, onSuccess }) {
 
   function handleClose() {
     if (saving) return;
-    setFormState(buildFreshOperationForm());
+    setFormState(buildFreshOperationForm({ defaultSlots: "20" }));
     setFormErrors({});
     setFormErrorMsg("");
     onClose?.();
@@ -137,37 +120,13 @@ export function CreateOperationQuickModal({ open, onClose, onSuccess }) {
     setFormErrors({});
     setFormErrorMsg("");
 
-    const errors = {};
-    if (!formState.title.trim()) errors.title = "Operation title is required.";
-    if (!formState.location.trim()) errors.location = "Location is required.";
-    if (!formState.starts_at) errors.starts_at = "Start date and time is required.";
-    if (!formState.ends_at) errors.ends_at = "End date and time is required.";
-    else if (formState.starts_at && new Date(formState.ends_at).getTime() <= new Date(formState.starts_at).getTime()) {
-      errors.ends_at = "End time must be after start time.";
-    }
-    const slots = Number(formState.volunteer_slots);
-    if (!Number.isInteger(slots) || slots < 1 || slots > 500) {
-      errors.volunteer_slots = "Enter a whole number between 1 and 500.";
-    }
-    if (!formState.safety_reminder.trim()) {
-      errors.safety_reminder = "Safety reminder is required for volunteer sign-ups.";
-    }
-
+    const { errors, slots } = validateOperationForm(formState);
     if (Object.keys(errors).length) {
       setFormErrors(errors);
       return;
     }
 
-    const payload = {
-      title: formState.title.trim(),
-      description: formState.description.trim() || null,
-      location: formState.location.trim(),
-      starts_at: new Date(formState.starts_at).toISOString(),
-      ends_at: new Date(formState.ends_at).toISOString(),
-      volunteer_slots: slots,
-      safety_reminder: formState.safety_reminder.trim(),
-      skills: formState.skills,
-    };
+    const payload = buildOperationPayload(formState, slots);
 
     setSaving(true);
     try {
@@ -192,7 +151,7 @@ export function CreateOperationQuickModal({ open, onClose, onSuccess }) {
         showToast({ message: `Created "${payload.title}".`, variant: "success" });
       }
 
-      setFormState(buildFreshOperationForm());
+      setFormState(buildFreshOperationForm({ defaultSlots: "20" }));
       setFormErrors({});
       setFormErrorMsg("");
       onClose?.();
@@ -216,7 +175,7 @@ export function CreateOperationQuickModal({ open, onClose, onSuccess }) {
       open={open}
       onClose={handleClose}
       title="Create operation"
-      subtitle="Publish a new Barangay Santolan volunteer operation directly from the Dashboard."
+      subtitle="Publish a new volunteer recovery operation directly from the Dashboard."
       icon={<Icon name="operations" />}
       size="wide"
     >
@@ -231,142 +190,22 @@ export function CreateOperationQuickModal({ open, onClose, onSuccess }) {
           disabled={saving}
           onExtracted={(extracted) => {
             setFormState((prev) => {
-              const next = {
-                ...prev,
-                title: extracted.title ?? prev.title,
-                description: extracted.description ?? prev.description,
-                location: extracted.location ?? prev.location,
-                starts_at: extracted.starts_at
-                  ? toManilaDatetimeLocal(extracted.starts_at) || prev.starts_at
-                  : prev.starts_at,
-                ends_at: extracted.ends_at
-                  ? toManilaDatetimeLocal(extracted.ends_at) || prev.ends_at
-                  : prev.ends_at,
-                volunteer_slots:
-                  extracted.volunteer_slots !== null && extracted.volunteer_slots !== undefined
-                    ? String(extracted.volunteer_slots)
-                    : prev.volunteer_slots,
-                safety_reminder: extracted.safety_reminder ?? prev.safety_reminder,
-                skills: Array.isArray(extracted.skills)
-                  ? extracted.skills.map(Number).filter((id) => Number.isInteger(id))
-                  : prev.skills,
-              };
-              const missing = {};
-              if (!String(next.title || "").trim()) missing.title = "Please enter the operation title.";
-              if (!String(next.location || "").trim()) missing.location = "Please enter the location.";
-              if (!next.starts_at) missing.starts_at = "Please verify the start date and time.";
-              if (!next.ends_at) missing.ends_at = "Please verify the end date and time.";
-              if (!next.volunteer_slots) missing.volunteer_slots = "Please verify volunteer slots.";
-              if (!String(next.safety_reminder || "").trim()) {
-                missing.safety_reminder = "Please verify the safety reminder.";
-              }
+              const { next, missing } = applyExtractedOperationToForm(prev, extracted, toManilaDatetimeLocal);
               setFormErrors(missing);
               return next;
             });
           }}
         />
 
-        <div className={styles.twoCol}>
-          <Input
-            label="Operation title"
-            placeholder="Flood Relief Distribution"
-            value={formState.title}
-            onChange={(event) => setFormState((prev) => ({ ...prev, title: event.target.value }))}
-            error={formErrors.title}
-          />
-          <Input
-            label="Location"
-            placeholder="Santolan Covered Court"
-            value={formState.location}
-            onChange={(event) => setFormState((prev) => ({ ...prev, location: event.target.value }))}
-            error={formErrors.location}
-          />
-        </div>
-
-        <div className={styles.fieldGroup}>
-          <label className={styles.fieldLabel} htmlFor="quick-op-description">
-            Description (optional)
-          </label>
-          <textarea
-            id="quick-op-description"
-            className={styles.textarea}
-            rows={2}
-            maxLength={2000}
-            placeholder="Brief overview of tasks, assembly area, and items to bring…"
-            value={formState.description}
-            onChange={(event) => setFormState((prev) => ({ ...prev, description: event.target.value }))}
-          />
-          {formErrors.description && <span className={styles.fieldError}>{formErrors.description}</span>}
-        </div>
-
-        <div className={styles.threeCol}>
-          <Input
-            label="Starts at"
-            type="datetime-local"
-            value={formState.starts_at}
-            onChange={(event) => setFormState((prev) => ({ ...prev, starts_at: event.target.value }))}
-            error={formErrors.starts_at}
-          />
-          <Input
-            label="Ends at"
-            type="datetime-local"
-            value={formState.ends_at}
-            onChange={(event) => setFormState((prev) => ({ ...prev, ends_at: event.target.value }))}
-            error={formErrors.ends_at}
-          />
-          <Input
-            label="Volunteer slots"
-            type="number"
-            min={1}
-            max={500}
-            value={formState.volunteer_slots}
-            onChange={(event) => setFormState((prev) => ({ ...prev, volunteer_slots: event.target.value }))}
-            error={formErrors.volunteer_slots}
-          />
-        </div>
-
-        <div className={styles.fieldGroup}>
-          <label className={styles.fieldLabel} htmlFor="quick-op-safety">
-            Safety reminder (required — volunteers must acknowledge before joining)
-          </label>
-          <textarea
-            id="quick-op-safety"
-            className={styles.textarea}
-            rows={2}
-            maxLength={2000}
-            placeholder="Safety gear, assembly rules, and coordinator instructions…"
-            value={formState.safety_reminder}
-            onChange={(event) => setFormState((prev) => ({ ...prev, safety_reminder: event.target.value }))}
-          />
-          {formErrors.safety_reminder && (
-            <span className={styles.fieldError}>{formErrors.safety_reminder}</span>
-          )}
-        </div>
-
-        <div className={styles.skillBox}>
-          <div className={styles.skillBoxHeader}>
-            <h4>Required skills (optional)</h4>
-            <span>{formState.skills.length} selected</span>
-          </div>
-          <div className={styles.skillCheckGrid}>
-            {skills.map((skill) => {
-              const checked = formState.skills.includes(skill.id);
-              return (
-                <label
-                  key={skill.id}
-                  className={`${styles.skillCheckItem} ${checked ? styles.skillCheckItemChecked : ""}`.trim()}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleSkill(skill.id)}
-                  />
-                  <span>{skill.name}</span>
-                </label>
-              );
-            })}
-          </div>
-        </div>
+        <OperationFormFields
+          idPrefix="quick-op"
+          formState={formState}
+          setFormState={setFormState}
+          formErrors={formErrors}
+          skills={skills}
+          zones={zones}
+          onToggleSkill={toggleSkill}
+        />
 
         <div className={styles.modalActions}>
           <Button variant="secondary" disabled={saving} onClick={handleClose}>

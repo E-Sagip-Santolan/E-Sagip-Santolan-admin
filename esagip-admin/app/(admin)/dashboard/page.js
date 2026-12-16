@@ -14,8 +14,9 @@ import {
   ReviewIdsQuickModal,
 } from "@/components/DashboardQuickModals";
 import Icon from "@/components/Icon";
+import ReadinessAnalyticsPanel from "@/components/ReadinessAnalyticsPanel";
 import ServerStatusCard from "@/components/ServerStatusCard";
-import { getDashboard } from "@/lib/api";
+import { getAdminReadinessAnalytics, getDashboard } from "@/lib/api";
 import { can } from "@/lib/auth";
 import { formatDateTime, getInitials } from "@/lib/rbac";
 import styles from "./page.module.css";
@@ -68,6 +69,7 @@ function getStatusBadge(displayStatus) {
 export default function DashboardPage() {
   const { user } = useAuth();
   const [data, setData] = useState(null);
+  const [readinessAnalytics, setReadinessAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeQuickModal, setActiveQuickModal] = useState(null); // null | "create_operation" | "attendance_code" | "review_ids" | "post_advisory"
@@ -84,8 +86,12 @@ export default function DashboardPage() {
     }
     setError("");
     try {
-      const response = await getDashboard();
+      const [response, analyticsRes] = await Promise.all([
+        getDashboard(),
+        getAdminReadinessAnalytics().catch(() => null),
+      ]);
       setData(response?.data || null);
+      if (analyticsRes?.data) setReadinessAnalytics(analyticsRes.data);
     } catch (err) {
       setError(err?.message || "Unable to load dashboard summary.");
     } finally {
@@ -97,9 +103,13 @@ export default function DashboardPage() {
     let active = true;
     (async () => {
       try {
-        const response = await getDashboard();
+        const [response, analyticsRes] = await Promise.all([
+          getDashboard(),
+          getAdminReadinessAnalytics().catch(() => null),
+        ]);
         if (active) {
           setData(response?.data || null);
+          if (analyticsRes?.data) setReadinessAnalytics(analyticsRes.data);
           setError("");
         }
       } catch (err) {
@@ -240,6 +250,8 @@ export default function DashboardPage() {
           </div>
         </Card>
       )}
+
+      <ReadinessAnalyticsPanel analytics={readinessAnalytics} loading={loading} />
 
       <div className={styles.metricGrid}>
         {metrics.map((metric) => (

@@ -6,6 +6,7 @@
   min-width: 0;
   min-height: 100vh;
   margin-left: var(--sidebar-width);
+  transition: margin-left 160ms ease;
 }
 
 .content {

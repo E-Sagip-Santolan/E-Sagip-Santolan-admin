@@ -6,8 +6,10 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import Button from "@/components/Button";
 import Input from "@/components/Input";
-import { getHealth, isMockMode } from "@/lib/api";
+import PasswordStrengthMeter from "@/components/PasswordStrengthMeter";
+import { getHealth, isMockMode, requestPasswordReset, resetPasswordWithOtp } from "@/lib/api";
 import { consumeAuthNotice } from "@/lib/auth";
+import { validatePassword } from "@/lib/rbac";
 import styles from "./page.module.css";
 
 const INACTIVITY_FALLBACK_MESSAGE = "You were signed out after 30 minutes of inactivity.";
@@ -21,6 +23,16 @@ export default function SignInPage() {
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  // Forgot Password (6-digit OTP)
+  const [resetMode, setResetMode] = useState(""); // "" | "request" | "verify"
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetOtp, setResetOtp] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetConfirm, setResetConfirm] = useState("");
+  const [resetErrors, setResetErrors] = useState({});
+  const [resetMsg, setResetMsg] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
 
   useEffect(() => {
     const storedNotice = consumeAuthNotice();
@@ -78,6 +90,79 @@ export default function SignInPage() {
     }
   }
 
+  function openForgotPassword() {
+    setFormError("");
+    setResetMsg("");
+    setResetErrors({});
+    setResetEmail(email.trim());
+    setResetOtp("");
+    setResetPassword("");
+    setResetConfirm("");
+    setResetMode("request");
+  }
+
+  async function handleRequestOtp(event) {
+    event.preventDefault();
+    setFormError("");
+    setResetMsg("");
+    setResetErrors({});
+    if (!resetEmail.trim()) {
+      setResetErrors({ email: "Enter your administrator email address." });
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const res = await requestPasswordReset({ email: resetEmail.trim() });
+      setResetMsg(res?.message || "A 6-digit password reset OTP was sent to your email.");
+      setResetMode("verify");
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "Unable to send password reset OTP.");
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
+  async function handleResetSubmit(event) {
+    event.preventDefault();
+    setFormError("");
+    setResetErrors({});
+    const nextErr = {};
+    if (!/^\d{6}$/.test(resetOtp.trim())) nextErr.otp = "Enter the 6-digit OTP sent to your email.";
+    const pwErr = validatePassword(resetPassword);
+    if (pwErr) nextErr.password = pwErr;
+    if (resetPassword !== resetConfirm) {
+      nextErr.password_confirmation = "Password confirmation does not match.";
+    }
+    if (Object.keys(nextErr).length) {
+      setResetErrors(nextErr);
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const res = await resetPasswordWithOtp({
+        email: resetEmail.trim(),
+        otp: resetOtp.trim(),
+        password: resetPassword,
+        password_confirmation: resetConfirm,
+      });
+      setEmail(resetEmail.trim());
+      setPassword("");
+      setResetMode("");
+      setNotice(res?.message || "Password reset successfully. Sign in with your new password.");
+    } catch (error) {
+      if (error?.errors) {
+        const mapped = {};
+        Object.entries(error.errors).forEach(([k, v]) => {
+          mapped[k] = Array.isArray(v) ? v[0] : String(v);
+        });
+        setResetErrors(mapped);
+      }
+      setFormError(error instanceof Error ? error.message : "Unable to reset password.");
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
   return (
     <div className={styles.page}>
       <section className={styles.hero} aria-label="E-Sagip Barangay Santolan overview">
@@ -124,14 +209,24 @@ export default function SignInPage() {
 
         <div className={styles.card}>
           <span className={styles.cardEyebrow}>SECURE ADMIN PORTAL</span>
-          <h2>Welcome!</h2>
+          <h2>
+            {resetMode === "request"
+              ? "Forgot password"
+              : resetMode === "verify"
+                ? "Enter 6-digit OTP"
+                : "Welcome!"}
+          </h2>
           <p className={styles.cardSubtitle}>
-            Sign in with your authorized E-Sagip administrator account.
+            {resetMode === "request"
+              ? "Enter your administrator email/Gmail to receive a 6-digit password reset OTP."
+              : resetMode === "verify"
+                ? `Enter the 6-digit OTP sent to ${resetEmail} and choose a new password.`
+                : "Sign in with your authorized E-Sagip administrator account."}
           </p>
 
-          {notice && !formError && (
+          {(notice || resetMsg) && !formError && (
             <div className={styles.notice} role="status">
-              {notice}
+              {resetMsg || notice}
             </div>
           )}
 
@@ -141,31 +236,109 @@ export default function SignInPage() {
             </div>
           )}
 
-          <form className={styles.form} onSubmit={handleSubmit} noValidate>
-            <Input
-              label="Email address"
-              type="email"
-              name="email"
-              autoComplete="email"
-              placeholder="superadmin@example.test"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              error={fieldErrors.email}
-            />
-            <Input
-              label="Password"
-              type="password"
-              name="password"
-              autoComplete="current-password"
-              placeholder="Enter your password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              error={fieldErrors.password}
-            />
-            <Button type="submit" size="large" loading={submitting} className={styles.submitBtn}>
-              {submitting ? "Signing in…" : "Sign in to E-Sagip"}
-            </Button>
-          </form>
+          {resetMode === "request" ? (
+            <form className={styles.form} onSubmit={handleRequestOtp} noValidate>
+              <Input
+                label="Administrator email"
+                type="email"
+                placeholder="admin@gmail.com"
+                value={resetEmail}
+                onChange={(event) => setResetEmail(event.target.value)}
+                error={resetErrors.email}
+              />
+              <Button type="submit" size="large" loading={resetBusy} className={styles.submitBtn}>
+                {resetBusy ? "Sending OTP…" : "Send 6-digit OTP"}
+              </Button>
+              <button
+                type="button"
+                className={styles.linkBtn}
+                onClick={() => {
+                  setResetMode("");
+                  setFormError("");
+                }}
+              >
+                ← Back to sign in
+              </button>
+            </form>
+          ) : resetMode === "verify" ? (
+            <form className={styles.form} onSubmit={handleResetSubmit} noValidate>
+              <Input
+                label="6-digit OTP code"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="123456"
+                value={resetOtp}
+                onChange={(event) => setResetOtp(event.target.value)}
+                error={resetErrors.otp}
+              />
+              <div>
+                <Input
+                  label="New password"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="Min. 8 chars with letters & numbers"
+                  value={resetPassword}
+                  onChange={(event) => setResetPassword(event.target.value)}
+                  error={resetErrors.password}
+                />
+                <PasswordStrengthMeter password={resetPassword} />
+              </div>
+              <Input
+                label="Confirm new password"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Re-enter your new password"
+                value={resetConfirm}
+                onChange={(event) => setResetConfirm(event.target.value)}
+                error={resetErrors.password_confirmation}
+              />
+              <Button type="submit" size="large" loading={resetBusy} className={styles.submitBtn}>
+                {resetBusy ? "Resetting password…" : "Reset password"}
+              </Button>
+              <button
+                type="button"
+                className={styles.linkBtn}
+                onClick={() => {
+                  setResetMode("");
+                  setFormError("");
+                }}
+              >
+                ← Back to sign in
+              </button>
+            </form>
+          ) : (
+            <form className={styles.form} onSubmit={handleSubmit} noValidate>
+              <Input
+                label="Email address"
+                type="email"
+                name="email"
+                autoComplete="email"
+                placeholder="superadmin@example.test"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                error={fieldErrors.email}
+              />
+              <Input
+                label="Password"
+                type="password"
+                name="password"
+                autoComplete="current-password"
+                placeholder="Enter your password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                error={fieldErrors.password}
+              />
+              <div className={styles.forgotRow}>
+                <button type="button" className={styles.linkBtn} onClick={openForgotPassword}>
+                  Forgot password?
+                </button>
+              </div>
+              <Button type="submit" size="large" loading={submitting} className={styles.submitBtn}>
+                {submitting ? "Signing in…" : "Sign in to E-Sagip"}
+              </Button>
+            </form>
+          )}
 
           <p className={styles.footnote}>
             Authorized Barangay Santolan personnel only. All activity is logged.

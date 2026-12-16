@@ -22,6 +22,7 @@ export default function Table({ columns = [], rows = [], emptyMessage = "No reco
               {columns.map((column) => {
                 const cellClasses = [
                   column.wrap ? styles.wrapCell : "",
+                  column.nowrap ? styles.nowrapCell : "",
                   column.stickyRight ? styles.stickyRightCell : "",
                 ]
                   .filter(Boolean)

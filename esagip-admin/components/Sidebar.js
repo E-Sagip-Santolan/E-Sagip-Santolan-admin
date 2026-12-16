@@ -3,10 +3,18 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import Icon from "@/components/Icon";
 import { can } from "@/lib/auth";
 import styles from "./Sidebar.module.css";
+
+const SIDEBAR_COLLAPSED_KEY = "esagip_sidebar_collapsed";
+const SIDEBAR_WIDTH_KEY = "esagip_sidebar_width";
+const DEFAULT_SIDEBAR_WIDTH = 224;
+const MIN_SIDEBAR_WIDTH = 180;
+const MAX_SIDEBAR_WIDTH = 340;
+const COLLAPSED_SIDEBAR_WIDTH = 72;
 
 const workspaceLinks = [
   { label: "Dashboard", href: "/dashboard", icon: "dashboard", permission: null },
@@ -25,6 +33,103 @@ const adminLinks = [
 export default function Sidebar() {
   const pathname = usePathname();
   const { user, pendingVolunteerCount } = useAuth();
+  const [collapsed, setCollapsed] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
+  const [resizing, setResizing] = useState(false);
+  const dragStartRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    let active = true;
+    const savedCollapsed = window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
+    const parsedWidth = Number(window.localStorage.getItem(SIDEBAR_WIDTH_KEY));
+    const savedWidth = Number.isFinite(parsedWidth)
+      ? Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, parsedWidth))
+      : DEFAULT_SIDEBAR_WIDTH;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setCollapsed(savedCollapsed);
+      setSidebarWidth(savedWidth);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const nextWidth = collapsed ? COLLAPSED_SIDEBAR_WIDTH : sidebarWidth;
+    document.documentElement.style.setProperty("--sidebar-width", `${nextWidth}px`);
+  }, [collapsed, sidebarWidth]);
+
+  useEffect(() => {
+    if (!resizing) return undefined;
+    function handleMouseMove(event) {
+      if (!dragStartRef.current) return;
+      const delta = event.clientX - dragStartRef.current.startX;
+      const rawWidth = dragStartRef.current.startWidth + delta;
+      if (rawWidth < 130) {
+        setCollapsed(true);
+        try {
+          window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "1");
+        } catch {
+          // Ignore storage quota errors
+        }
+        return;
+      }
+      const clamped = Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(rawWidth)));
+      setCollapsed(false);
+      setSidebarWidth(clamped);
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "0");
+        window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clamped));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+    function handleMouseUp() {
+      dragStartRef.current = null;
+      setResizing(false);
+    }
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [resizing]);
+
+  function toggleCollapse() {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }
+
+  function startResize(event) {
+    event.preventDefault();
+    dragStartRef.current = {
+      startX: event.clientX,
+      startWidth: collapsed ? COLLAPSED_SIDEBAR_WIDTH : sidebarWidth,
+    };
+    setResizing(true);
+  }
+
+  function resetWidth() {
+    setCollapsed(false);
+    setSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+    try {
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "0");
+      window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(DEFAULT_SIDEBAR_WIDTH));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
 
   const visibleWorkspace = workspaceLinks.filter((item) => can(item.permission, user));
   const visibleAdmin = adminLinks.filter((item) => can(item.permission, user));
@@ -53,13 +158,27 @@ export default function Sidebar() {
     });
 
   return (
-    <aside className={styles.sidebar}>
-      <Link className={styles.brand} href="/dashboard" aria-label="E-Sagip admin portal home">
-        <span className={styles.logo} aria-hidden="true">
-          <Image src="/e-sagip-logo.svg" alt="" width={36} height={36} />
-        </span>
-        <span className={styles.brandWords}><strong>E-Sagip</strong><small>ADMIN PORTAL</small></span>
-      </Link>
+    <aside className={`${styles.sidebar} ${collapsed ? styles.collapsed : ""} ${resizing ? styles.resizing : ""}`.trim()}>
+      <div className={styles.brandRow}>
+        <Link className={styles.brand} href="/dashboard" aria-label="E-Sagip admin portal home">
+          <span className={styles.logo} aria-hidden="true">
+            <Image src="/e-sagip-logo.svg" alt="" width={36} height={36} />
+          </span>
+          <span className={styles.brandWords}><strong>E-Sagip</strong><small>ADMIN PORTAL</small></span>
+        </Link>
+        <button
+          type="button"
+          className={styles.collapseBtn}
+          onClick={toggleCollapse}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {collapsed ? <path d="m9 18 6-6-6-6" /> : <path d="m15 18-6-6 6-6" />}
+          </svg>
+        </button>
+      </div>
       <div className={styles.groupLabel}>WORKSPACE</div>
       <nav className={styles.nav} aria-label="Workspace navigation">
         {renderLinks(visibleWorkspace)}
@@ -73,6 +192,15 @@ export default function Sidebar() {
         </>
       )}
       <div className={styles.version}><span>System version</span><strong>v2.5.0</strong></div>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Drag to resize sidebar width (double-click to reset)"
+        title="Drag to resize sidebar (double-click to reset)"
+        className={styles.resizeHandle}
+        onMouseDown={startResize}
+        onDoubleClick={resetWidth}
+      />
     </aside>
   );
 }

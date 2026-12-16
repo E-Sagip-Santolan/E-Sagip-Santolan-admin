@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import Badge from "@/components/Badge";
@@ -1106,6 +1107,32 @@ export default function VolunteersPage() {
                   Archive
                 </Button>
               ) : null}
+              {detailTarget.status === "approved" && (
+                <Link
+                  href={`/verify/${encodeURIComponent(
+                    detailTarget.certificate_code ||
+                      `ESAGIP-CERT-2026-${String(detailTarget.id).padStart(4, "0")}`,
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    height: "36px",
+                    padding: "0 14px",
+                    borderRadius: "var(--radius-md)",
+                    border: "1px solid var(--color-border)",
+                    background: "var(--color-surface)",
+                    color: "var(--color-primary)",
+                    fontSize: "var(--font-size-xs)",
+                    fontWeight: 700,
+                    textDecoration: "none",
+                  }}
+                >
+                  Verify Digital ID ↗
+                </Link>
+              )}
             </footer>
           </aside>
         </div>

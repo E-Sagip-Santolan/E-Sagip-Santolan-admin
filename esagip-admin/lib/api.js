@@ -629,7 +629,7 @@ export async function getVolunteersSummary() {
 
 export const getVolunteerSummary = getVolunteersSummary;
 
-export async function getVolunteerIdDocumentUrl(id) {
+async function fetchVolunteerProtectedImageUrl(id, kind) {
   if (isMockMode()) {
     return null;
   }
@@ -639,16 +639,17 @@ export async function getVolunteerIdDocumentUrl(id) {
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
+  const label = kind === "selfie" ? "live selfie" : "ID document";
   let response;
   try {
-    response = await fetch(`${apiUrl}/api/volunteers/${id}/id-document`, {
+    response = await fetch(`${apiUrl}/api/volunteers/${id}/${kind}`, {
       method: "GET",
       headers,
       cache: "no-store",
     });
   } catch (error) {
     throw new ApiError(
-      error instanceof Error ? `Unable to load ID document: ${error.message}` : "Unable to load ID document.",
+      error instanceof Error ? `Unable to load ${label}: ${error.message}` : `Unable to load ${label}.`,
       { status: 0 },
     );
   }
@@ -663,7 +664,7 @@ export async function getVolunteerIdDocumentUrl(id) {
   }
 
   if (!response.ok) {
-    let message = `Unable to load ID document (HTTP ${response.status}).`;
+    let message = `Unable to load ${label} (HTTP ${response.status}).`;
     try {
       const payload = await response.json();
       if (payload?.message) message = payload.message;
@@ -675,6 +676,14 @@ export async function getVolunteerIdDocumentUrl(id) {
 
   const blob = await response.blob();
   return URL.createObjectURL(blob);
+}
+
+export async function getVolunteerIdDocumentUrl(id) {
+  return fetchVolunteerProtectedImageUrl(id, "id-document");
+}
+
+export async function getVolunteerSelfieUrl(id) {
+  return fetchVolunteerProtectedImageUrl(id, "selfie");
 }
 
 export async function approveVolunteer(id) {
@@ -1563,7 +1572,7 @@ export async function verifyVolunteerCertificate(code) {
   const apiUrl = getApiBaseUrl();
   let response;
   try {
-    response = await fetch(`${apiUrl}/api/verify/${encodeURIComponent(cleanCode)}`, {
+    response = await fetch(`${apiUrl}/api/verify/certificates/${encodeURIComponent(cleanCode)}`, {
       headers: { Accept: "application/json" },
       cache: "no-store",
     });
@@ -1596,6 +1605,13 @@ export async function verifyVolunteerCertificate(code) {
   };
 }
 
+const FIELD_REPORT_STATUS_QUERY_MAP = {
+  pending: "pending_review",
+  reported: "pending_review",
+  converted: "converted_to_operation",
+  referred: "referred_lgu",
+};
+
 export async function getHazardReports(params = {}) {
   const filterMock = () => {
     let list = mockHazards.map((h) => ({ ...h }));
@@ -1606,8 +1622,12 @@ export async function getHazardReports(params = {}) {
   };
 
   if (isMockMode()) return filterMock();
+  const mappedParams = { ...params };
+  if (mappedParams.status && FIELD_REPORT_STATUS_QUERY_MAP[mappedParams.status]) {
+    mappedParams.status = FIELD_REPORT_STATUS_QUERY_MAP[mappedParams.status];
+  }
   try {
-    return await apiRequest(`/api/admin/hazards${buildQuery(params)}`);
+    return await apiRequest(`/api/admin/field-reports${buildQuery(mappedParams)}`);
   } catch (err) {
     if (err?.status === 404 || err?.status === 501) {
       return { ...filterMock(), source: "fallback" };
@@ -1635,10 +1655,20 @@ export async function triageHazardReport(id, { action, notes = "", operation_id 
   };
 
   if (isMockMode()) return updateLocal();
+  const backendStatusMap = {
+    refer: "referred_lgu",
+    referred: "referred_lgu",
+    referred_lgu: "referred_lgu",
+    out_of_scope: "out_of_scope",
+  };
+  const backendStatus = backendStatusMap[action] || action;
   try {
-    return await apiRequest(`/api/admin/hazards/${id}/triage`, {
+    return await apiRequest(`/api/admin/field-reports/${id}/triage`, {
       method: "POST",
-      body: { action, notes: String(notes || "").trim() || null, operation_id },
+      body: {
+        status: backendStatus,
+        admin_note: String(notes || "").trim() || null,
+      },
     });
   } catch (err) {
     if (err?.status === 404 || err?.status === 501) {
@@ -1646,6 +1676,23 @@ export async function triageHazardReport(id, { action, notes = "", operation_id 
     }
     throw err;
   }
+}
+
+export async function convertHazardReport(id, operationPayload = {}) {
+  if (isMockMode()) {
+    const created = await createOperation(operationPayload);
+    const createdId = created?.data?.id || null;
+    await triageHazardReport(id, {
+      action: "convert",
+      operation_id: createdId,
+      notes: `Converted into scheduled operation${createdId ? ` #${createdId}` : ""}.`,
+    });
+    return created;
+  }
+  return apiRequest(`/api/admin/field-reports/${id}/convert`, {
+    method: "POST",
+    body: operationPayload,
+  });
 }
 
 function normalizeCommunityMapPayload(rawData, fallbackZones = DEFAULT_ZONES) {
@@ -1656,7 +1703,34 @@ function normalizeCommunityMapPayload(rawData, fallbackZones = DEFAULT_ZONES) {
   const rawPins = Array.isArray(rawData?.pins) ? [...rawData.pins] : [];
 
   if (rawPins.length === 0) {
-    (rawData?.operations || []).forEach((op, idx) => {
+    const rawZoneList = Array.isArray(rawData?.zones) ? rawData.zones : [];
+    const zoneOps = rawZoneList.flatMap((z) =>
+      (Array.isArray(z?.operations) ? z.operations : []).map((op) => ({
+        ...op,
+        zone_code: op.zone_code || z.zone_code || z.code,
+        zone_name: op.zone_name || z.zone_name || z.name,
+        lat: op.lat ?? op.latitude ?? z.latitude ?? z.lat,
+        lng: op.lng ?? op.longitude ?? z.longitude ?? z.lng,
+      })),
+    );
+    const zoneHazards = rawZoneList.flatMap((z) =>
+      (Array.isArray(z?.urgent_reports) ? z.urgent_reports : []).map((h) => ({
+        ...h,
+        zone_code: h.zone_code || z.zone_code || z.code,
+        zone_name: h.zone_name || z.zone_name || z.name,
+        lat: h.lat ?? h.latitude ?? z.latitude ?? z.lat,
+        lng: h.lng ?? h.longitude ?? z.longitude ?? z.lng,
+      })),
+    );
+
+    const opsSource = Array.isArray(rawData?.operations) && rawData.operations.length
+      ? rawData.operations
+      : zoneOps;
+    const hazardsSource = Array.isArray(rawData?.hazards) && rawData.hazards.length
+      ? rawData.hazards
+      : zoneHazards;
+
+    opsSource.forEach((op, idx) => {
       const displayStatus = op.display_status || op.status || "scheduled";
       if (displayStatus !== "ongoing" && displayStatus !== "scheduled") return;
       const z = zoneCoords.get(op.zone_code) || fallbackZones[idx % fallbackZones.length];
@@ -1664,7 +1738,7 @@ function normalizeCommunityMapPayload(rawData, fallbackZones = DEFAULT_ZONES) {
         id: `op-${op.id}`,
         kind: displayStatus === "ongoing" ? "ongoing_operation" : "scheduled_operation",
         title: op.title,
-        subtitle: op.location || z.name,
+        subtitle: op.location || op.zone_name || z.name,
         status: displayStatus,
         hazard_type: op.hazard_type || "flood",
         zone_code: z.code,
@@ -1674,15 +1748,15 @@ function normalizeCommunityMapPayload(rawData, fallbackZones = DEFAULT_ZONES) {
       });
     });
 
-    (rawData?.hazards || []).forEach((h, idx) => {
-      if (h.status === "fixed" || h.status === "out_of_scope") return;
+    hazardsSource.forEach((h, idx) => {
+      if (h.status === "fixed" || h.status === "out_of_scope" || h.status === "converted_to_operation") return;
       const z = zoneCoords.get(h.zone_code) || fallbackZones[idx % fallbackZones.length];
       rawPins.push({
         id: `hazard-${h.id}`,
         kind: "urgent_hazard",
         title: h.title,
-        subtitle: `${h.location || z.name} · +${h.upvotes_count || 0} upvotes (${h.status || "pending"})`,
-        status: h.status || "pending",
+        subtitle: `${h.location || h.zone_name || z.name} · +${h.upvotes_count || 0} upvotes (${h.status || "pending_review"})`,
+        status: h.status || "pending_review",
         hazard_type: h.hazard_type || "flood",
         zone_code: z.code,
         zone_name: z.name,
@@ -1803,20 +1877,29 @@ export async function getCommunityMap() {
   try {
     const res = await apiRequest("/api/community/map");
     const normalized = normalizeCommunityMapPayload(res?.data || res, DEFAULT_ZONES);
-    if (normalized.pins.length > 0) {
+    const hasOpPins = normalized.pins.some(
+      (p) => p.kind === "ongoing_operation" || p.kind === "scheduled_operation",
+    );
+    const hasHazardPins = normalized.pins.some((p) => p.kind === "urgent_hazard");
+    const hasCenterPins = normalized.pins.some((p) => p.kind === "evacuation_center");
+    if (hasOpPins && hasHazardPins && hasCenterPins) {
       return { ...res, data: normalized };
     }
-    // Enrich missing operation/hazard pins directly from live API endpoints if map payload omitted them
-    const [opsRes, hazardsRes] = await Promise.all([
-      apiRequest("/api/operations?per_page=20").catch(() => null),
-      apiRequest("/api/admin/hazards").catch(() => null),
+    // Enrich missing operation/hazard/center pins directly from live API endpoints
+    // (e.g. when /api/community/map omits operations without zone_code or returns only centers).
+    const [opsRes, hazardsRes, centersRes] = await Promise.all([
+      hasOpPins ? Promise.resolve(null) : apiRequest("/api/operations?per_page=20").catch(() => null),
+      hasHazardPins ? Promise.resolve(null) : apiRequest("/api/admin/field-reports").catch(() => null),
+      hasCenterPins ? Promise.resolve(null) : apiRequest("/api/admin/evacuation-centers").catch(() => null),
     ]);
     const merged = normalizeCommunityMapPayload(
       {
         ...(res?.data || {}),
-        operations: opsRes?.data || [],
-        hazards: hazardsRes?.data || [],
-        evacuation_centers: mockEvacuationCenters,
+        ...(opsRes?.data ? { operations: opsRes.data } : {}),
+        ...(hazardsRes?.data ? { hazards: hazardsRes.data } : {}),
+        ...(res?.data?.evacuation_centers?.length
+          ? {}
+          : { evacuation_centers: centersRes?.data || mockEvacuationCenters }),
       },
       DEFAULT_ZONES,
     );
@@ -3188,6 +3271,42 @@ export async function verifyAdminEmailOtp({ otp }) {
     updateSessionUser({
       ...session.user,
       email_verified_at: payload?.data?.email_verified_at || new Date().toISOString(),
+    });
+  }
+  return payload;
+}
+
+export async function linkAdminGoogleAccount({ id_token }) {
+  const cleanToken = String(id_token || "").trim();
+  if (!cleanToken) {
+    throw new ApiError("Google ID token is required.", { status: 422 });
+  }
+  if (isMockMode()) {
+    const session = getSession();
+    const verifiedAt = new Date().toISOString();
+    if (session?.user) {
+      updateSessionUser({
+        ...session.user,
+        google_linked: true,
+        email_verified_at: session.user.email_verified_at || verifiedAt,
+      });
+    }
+    appendMockActivityLog("google_linked", "Auth", "Administrator email verified via Google account.");
+    return {
+      data: { google_linked: true, email_verified_at: verifiedAt },
+      message: "Google account linked and email verified.",
+    };
+  }
+  const payload = await apiRequest("/api/me/google/link", {
+    method: "POST",
+    body: { id_token: cleanToken },
+  });
+  const session = getSession();
+  if (session?.user) {
+    updateSessionUser({
+      ...session.user,
+      google_linked: true,
+      email_verified_at: payload?.data?.email_verified_at || session.user.email_verified_at || new Date().toISOString(),
     });
   }
   return payload;

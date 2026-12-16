@@ -15,6 +15,7 @@ import Select from "@/components/Select";
 import Table from "@/components/Table";
 import {
   archiveCommunityItem,
+  convertHazardReport,
   createAppHelpEntry,
   createCommunityItem,
   createEmergencyContact,
@@ -686,13 +687,10 @@ export default function CommunityPage() {
     setConvertErrors({});
     setFeedback(null);
     try {
-      const createdRes = await createOperation(buildOperationPayload(convertForm, slots));
-      const createdId = createdRes?.data?.id || null;
-      await triageHazardReport(convertTarget.id, {
-        action: "convert",
-        operation_id: createdId,
-        notes: `Converted into scheduled operation${createdId ? ` #${createdId}` : ""}.`,
-      });
+      await convertHazardReport(
+        convertTarget.id,
+        buildOperationPayload(convertForm, slots),
+      );
       invalidateCache("operations");
       invalidateCache("dashboard");
       setConvertTarget(null);

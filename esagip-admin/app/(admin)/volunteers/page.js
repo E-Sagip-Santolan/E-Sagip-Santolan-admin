@@ -18,6 +18,7 @@ import {
   archiveVolunteer,
   getSkills,
   getVolunteerIdDocumentUrl,
+  getVolunteerSelfieUrl,
   getVolunteers,
   getVolunteersSummary,
   isAbortError,
@@ -110,8 +111,8 @@ export default function VolunteersPage() {
   const [lifecycleSaving, setLifecycleSaving] = useState(false);
   const [lifecycleError, setLifecycleError] = useState("");
 
-  // Valid ID document preview state (fetched via GET /api/volunteers/{id}/id-document)
-  const [idDocState, setIdDocState] = useState({ volunteerId: null, url: null, loading: false, error: "" });
+  // Valid ID + live selfie preview state (fetched via /id-document and /selfie)
+  const [idDocState, setIdDocState] = useState({ volunteerId: null, url: null, selfieUrl: null, loading: false, error: "" });
 
   const [reloadTick, setReloadTick] = useState(0);
   const handledReviewQueryRef = useRef(false);
@@ -175,12 +176,13 @@ export default function VolunteersPage() {
 
   useEffect(() => {
     let active = true;
-    let createdUrl = null;
+    let createdIdUrl = null;
+    let createdSelfieUrl = null;
 
     if (!activeIdVolunteerId || activeIdHasValidId === false) {
       Promise.resolve().then(() => {
         if (active) {
-          setIdDocState({ volunteerId: activeIdVolunteerId, url: null, loading: false, error: "" });
+          setIdDocState({ volunteerId: activeIdVolunteerId, url: null, selfieUrl: null, loading: false, error: "" });
         }
       });
       return () => {
@@ -190,24 +192,30 @@ export default function VolunteersPage() {
 
     Promise.resolve().then(() => {
       if (active) {
-        setIdDocState({ volunteerId: activeIdVolunteerId, url: null, loading: true, error: "" });
+        setIdDocState({ volunteerId: activeIdVolunteerId, url: null, selfieUrl: null, loading: true, error: "" });
       }
     });
 
-    getVolunteerIdDocumentUrl(activeIdVolunteerId)
-      .then((url) => {
+    Promise.all([
+      getVolunteerIdDocumentUrl(activeIdVolunteerId),
+      getVolunteerSelfieUrl(activeIdVolunteerId).catch(() => null),
+    ])
+      .then(([url, selfieUrl]) => {
         if (!active) {
           if (url) URL.revokeObjectURL(url);
+          if (selfieUrl) URL.revokeObjectURL(selfieUrl);
           return;
         }
-        createdUrl = url;
-        setIdDocState({ volunteerId: activeIdVolunteerId, url, loading: false, error: "" });
+        createdIdUrl = url;
+        createdSelfieUrl = selfieUrl;
+        setIdDocState({ volunteerId: activeIdVolunteerId, url, selfieUrl, loading: false, error: "" });
       })
       .catch((err) => {
         if (active) {
           setIdDocState({
             volunteerId: activeIdVolunteerId,
             url: null,
+            selfieUrl: null,
             loading: false,
             error: err instanceof Error ? err.message : "Unable to load valid ID.",
           });
@@ -216,7 +224,8 @@ export default function VolunteersPage() {
 
     return () => {
       active = false;
-      if (createdUrl) URL.revokeObjectURL(createdUrl);
+      if (createdIdUrl) URL.revokeObjectURL(createdIdUrl);
+      if (createdSelfieUrl) URL.revokeObjectURL(createdSelfieUrl);
     };
   }, [activeIdVolunteerId, activeIdHasValidId]);
 
@@ -772,7 +781,7 @@ export default function VolunteersPage() {
 
               <div className={styles.idPreviewFrame}>
                 {idDocState.loading && idDocState.volunteerId === reviewTarget.id ? (
-                  <span className={styles.idPreviewPlaceholder}>Loading valid ID…</span>
+                  <span className={styles.idPreviewPlaceholder}>Loading valid ID &amp; selfie…</span>
                 ) : idDocState.url && idDocState.volunteerId === reviewTarget.id ? (
                   <a
                     href={idDocState.url}
@@ -787,7 +796,7 @@ export default function VolunteersPage() {
                       alt={`Valid ID submitted by ${reviewTarget.name}`}
                       className={styles.idPreviewImg}
                     />
-                    <span className={styles.idPreviewCaption}>Open full image ↗</span>
+                    <span className={styles.idPreviewCaption}>Open full ID image ↗</span>
                   </a>
                 ) : idDocState.error && idDocState.volunteerId === reviewTarget.id ? (
                   <span className={styles.idPreviewPlaceholder}>{idDocState.error}</span>
@@ -797,6 +806,26 @@ export default function VolunteersPage() {
                   </span>
                 )}
               </div>
+
+              {idDocState.selfieUrl && idDocState.volunteerId === reviewTarget.id && (
+                <div className={styles.idPreviewFrame}>
+                  <a
+                    href={idDocState.selfieUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.idPreviewLink}
+                    title="Open full-size live selfie in new tab"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={idDocState.selfieUrl}
+                      alt={`Live selfie submitted by ${reviewTarget.name}`}
+                      className={styles.idPreviewImg}
+                    />
+                    <span className={styles.idPreviewCaption}>Live selfie · Open full image ↗</span>
+                  </a>
+                </div>
+              )}
 
               <div className={styles.eligibilityBottom}>
                 <div className={styles.eligibilityAvatar}>{getInitials(reviewTarget.name)}</div>

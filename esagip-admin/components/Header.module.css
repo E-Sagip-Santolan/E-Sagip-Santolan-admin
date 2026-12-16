@@ -215,6 +215,19 @@
   background: var(--color-danger-soft);
 }
 
+.menuVerified {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #16a34a;
+  cursor: default;
+  user-select: none;
+}
+
+.menuVerified:hover {
+  background: transparent;
+}
+
 .menuDivider {
   height: 1px;
   margin: 4px 0;

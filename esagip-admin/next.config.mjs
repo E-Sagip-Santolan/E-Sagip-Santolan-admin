@@ -11,6 +11,7 @@ const isDev = process.env.NODE_ENV !== "production";
 const connectSources = [
   "'self'",
   "https://e-sagip-santolan-api-1.onrender.com",
+  "https://accounts.google.com",
   apiOrigin,
   ...(isDev ? ["http://localhost:*", "http://127.0.0.1:*", "ws://localhost:*", "ws://127.0.0.1:*"] : []),
 ]
@@ -20,11 +21,12 @@ const connectSources = [
 
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
-  "style-src 'self' 'unsafe-inline'",
+  `script-src 'self' 'unsafe-inline' https://accounts.google.com${isDev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline' https://accounts.google.com",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
   `connect-src ${connectSources}`,
+  "frame-src 'self' https://accounts.google.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

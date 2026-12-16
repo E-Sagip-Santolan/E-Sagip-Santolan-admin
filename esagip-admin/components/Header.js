@@ -12,6 +12,7 @@ import { FONT_SCALES, useTheme } from "@/components/ThemeProvider";
 import {
   getAdminChats,
   getNotifications,
+  linkAdminGoogleAccount,
   markAllNotificationsRead,
   markNotificationRead,
   postAdminChat,
@@ -67,6 +68,9 @@ export default function Header() {
   const [verifyOtpBusy, setVerifyOtpBusy] = useState(false);
   const [verifiedEmailLocal, setVerifiedEmailLocal] = useState(false);
   const isEmailVerified = Boolean(user?.email_verified_at || verifiedEmailLocal);
+  const googleBtnRef = useRef(null);
+  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
+  const isMockEnv = process.env.NEXT_PUBLIC_USE_MOCK === "true";
   const menuRef = useRef(null);
 
   useEffect(() => {
@@ -194,6 +198,67 @@ export default function Header() {
       setAdminChatSending(false);
     }
   }
+
+  async function handleGoogleCredential(idToken) {
+    setVerifyOtpBusy(true);
+    setVerifyOtpError("");
+    setVerifyOtpMsg("");
+    try {
+      const res = await linkAdminGoogleAccount({ id_token: idToken });
+      setVerifyOtpMsg(res?.message || "Google account linked and email verified.");
+    } catch (err) {
+      setVerifyOtpError(err instanceof Error ? err.message : "Unable to verify with Google.");
+    } finally {
+      setVerifyOtpBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!verifyOtpOpen || isMockEnv || !googleClientId) return undefined;
+    let active = true;
+
+    function renderGoogleButton() {
+      if (!active || !googleBtnRef.current || !window.google?.accounts?.id) return;
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: (response) => {
+          if (response?.credential) {
+            handleGoogleCredential(response.credential);
+          } else {
+            setVerifyOtpError("Google sign-in did not return a credential.");
+          }
+        },
+      });
+      googleBtnRef.current.innerHTML = "";
+      window.google.accounts.id.renderButton(googleBtnRef.current, {
+        theme: "outline",
+        size: "large",
+        text: "continue_with",
+        width: 320,
+      });
+    }
+
+    if (window.google?.accounts?.id) {
+      renderGoogleButton();
+      return () => {
+        active = false;
+      };
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.onload = renderGoogleButton;
+    script.onerror = () => {
+      if (active) setVerifyOtpError("Unable to load Google Sign-In script.");
+    };
+    document.head.appendChild(script);
+
+    return () => {
+      active = false;
+    };
+  }, [verifyOtpOpen, googleClientId, isMockEnv]);
 
   function openVerifyEmailModal() {
     setMenuOpen(false);
@@ -579,6 +644,24 @@ export default function Header() {
             value={verifyOtpCode}
             onChange={(event) => setVerifyOtpCode(event.target.value)}
           />
+          <div className={styles.otpRow}>
+            {isMockEnv ? (
+              <Button
+                type="button"
+                variant="secondary"
+                loading={verifyOtpBusy}
+                onClick={() => handleGoogleCredential("mock-google-id-token")}
+              >
+                Verify with Google (Demo)
+              </Button>
+            ) : googleClientId ? (
+              <div ref={googleBtnRef} aria-label="Verify with Google" />
+            ) : (
+              <small>
+                To enable Google verification, set <code>NEXT_PUBLIC_GOOGLE_CLIENT_ID</code> in <code>.env.local</code>.
+              </small>
+            )}
+          </div>
           <div className={styles.modalActions}>
             <Button variant="secondary" disabled={verifyOtpBusy} onClick={() => setVerifyOtpOpen(false)}>
               Close

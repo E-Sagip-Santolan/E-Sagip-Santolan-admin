@@ -8,18 +8,17 @@ import Button from "@/components/Button";
 import Icon from "@/components/Icon";
 import Input from "@/components/Input";
 import Modal from "@/components/Modal";
-import { FONT_SCALES, useTheme } from "@/components/ThemeProvider";
+import { useTheme } from "@/components/ThemeProvider";
 import {
-  getAdminChats,
   getNotifications,
   linkAdminGoogleAccount,
   markAllNotificationsRead,
   markNotificationRead,
-  postAdminChat,
   sendAdminEmailVerificationOtp,
   verifyAdminEmailOtp,
 } from "@/lib/api";
 import { setAuthNotice } from "@/lib/auth";
+import { getCached, setCached } from "@/lib/cache";
 import { formatDateTime, getInitials } from "@/lib/rbac";
 import styles from "./Header.module.css";
 
@@ -32,6 +31,8 @@ const titles = {
   "/reports": "Reports",
   "/rbac": "RBAC",
   "/cms": "Site CMS",
+  "/admin-chat": "Admin Chat",
+  "/preferences": "Preferences",
   "/activity-logs": "Activity Logs",
   "/change-password": "Account Security",
   "/no-access": "No Access",
@@ -41,7 +42,7 @@ export default function Header() {
   const pathname = usePathname();
   const router = useRouter();
   const { user, signOut, signOutAllDevices } = useAuth();
-  const { isDark, toggleTheme, fontScale, setFontScale } = useTheme();
+  const { isDark, toggleTheme } = useTheme();
   const title = titles[pathname] || "Dashboard";
   const initials = getInitials(user?.name || "Admin");
 
@@ -54,12 +55,6 @@ export default function Header() {
   const [logoutSaving, setLogoutSaving] = useState(false);
   const [logoutAllOpen, setLogoutAllOpen] = useState(false);
   const [logoutAllSaving, setLogoutAllSaving] = useState(false);
-  const [adminChatOpen, setAdminChatOpen] = useState(false);
-  const [adminChats, setAdminChats] = useState([]);
-  const [adminChatLoading, setAdminChatLoading] = useState(false);
-  const [adminChatDraft, setAdminChatDraft] = useState("");
-  const [adminChatSending, setAdminChatSending] = useState(false);
-  const [adminChatError, setAdminChatError] = useState("");
   const [verifyOtpOpen, setVerifyOtpOpen] = useState(false);
   const [verifyOtpSent, setVerifyOtpSent] = useState(false);
   const [verifyOtpCode, setVerifyOtpCode] = useState("");
@@ -75,26 +70,50 @@ export default function Header() {
 
   useEffect(() => {
     let active = true;
+    const cachedNotifs = getCached("header-notifications");
+    if (cachedNotifs) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setNotifications(cachedNotifs.rows);
+        setUnreadCount(cachedNotifs.unread);
+      });
+    }
+
     async function loadNotifications() {
       try {
         const res = await getNotifications();
         if (!active) return;
-        const rows = Array.isArray(res?.data) ? res.data : [];
-        setNotifications(rows);
-        setUnreadCount(
+        const rows = (Array.isArray(res?.data) ? res.data : []).map((item) => ({
+          ...item,
+          is_read: Boolean(item.is_read || item.read_at),
+        }));
+        const unread =
           typeof res?.meta?.unread_count === "number"
             ? res.meta.unread_count
-            : rows.filter((item) => !item.is_read).length,
-        );
+            : rows.filter((item) => !item.is_read).length;
+        setNotifications(rows);
+        setUnreadCount(unread);
+        setCached("header-notifications", { rows, unread });
       } catch {
         // Keep header resilient if notification endpoint is offline.
       }
     }
+
+    function handleFocus() {
+      if (document.visibilityState === "visible") {
+        loadNotifications();
+      }
+    }
+
     loadNotifications();
-    const timer = setInterval(loadNotifications, 45000);
+    const timer = setInterval(loadNotifications, 15000);
+    window.addEventListener("focus", loadNotifications);
+    document.addEventListener("visibilitychange", handleFocus);
     return () => {
       active = false;
       clearInterval(timer);
+      window.removeEventListener("focus", loadNotifications);
+      document.removeEventListener("visibilitychange", handleFocus);
     };
   }, []);
 
@@ -128,7 +147,10 @@ export default function Header() {
       setNotifLoading(true);
       try {
         const res = await getNotifications();
-        const rows = Array.isArray(res?.data) ? res.data : [];
+        const rows = (Array.isArray(res?.data) ? res.data : []).map((item) => ({
+          ...item,
+          is_read: Boolean(item.is_read || item.read_at),
+        }));
         setNotifications(rows);
         setUnreadCount(
           typeof res?.meta?.unread_count === "number"
@@ -153,6 +175,8 @@ export default function Header() {
     setNotifOpen(false);
     if (item.href) {
       router.push(item.href);
+    } else if (item.type === "admin_announcement" || item.type === "admin_dm") {
+      router.push("/admin-chat");
     }
   }
 
@@ -160,43 +184,6 @@ export default function Header() {
     setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
     setUnreadCount(0);
     await markAllNotificationsRead().catch(() => {});
-  }
-
-  async function openAdminChatModal() {
-    setMenuOpen(false);
-    setNotifOpen(false);
-    setAdminChatOpen(true);
-    setAdminChatError("");
-    setAdminChatLoading(true);
-    try {
-      const res = await getAdminChats();
-      setAdminChats(Array.isArray(res?.data) ? res.data : []);
-    } catch (err) {
-      setAdminChatError(err instanceof Error ? err.message : "Unable to load admin chat.");
-    } finally {
-      setAdminChatLoading(false);
-    }
-  }
-
-  async function handleSendAdminChat(event) {
-    event.preventDefault();
-    if (!adminChatDraft.trim()) {
-      setAdminChatError("Enter a message before sending.");
-      return;
-    }
-    setAdminChatSending(true);
-    setAdminChatError("");
-    try {
-      const res = await postAdminChat({ message: adminChatDraft.trim() });
-      if (res?.data) {
-        setAdminChats((prev) => [...prev, res.data]);
-      }
-      setAdminChatDraft("");
-    } catch (err) {
-      setAdminChatError(err instanceof Error ? err.message : "Unable to post message.");
-    } finally {
-      setAdminChatSending(false);
-    }
   }
 
   async function handleGoogleCredential(idToken) {
@@ -341,53 +328,25 @@ export default function Header() {
           <h1>{title}</h1>
         </div>
         <div className={styles.actions} ref={menuRef}>
-          <div className={styles.a11yGroup} role="group" aria-label="Display preferences">
-            <div className={styles.fontToggle} role="group" aria-label="Text size">
-              {FONT_SCALES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`${styles.fontBtn} ${fontScale === item.id ? styles.fontBtnActive : ""}`.trim()}
-                  onClick={() => setFontScale(item.id)}
-                  aria-pressed={fontScale === item.id}
-                  title={item.title}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              className={styles.themeBtn}
-              onClick={toggleTheme}
-              aria-pressed={isDark}
-              aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-              title={isDark ? "Switch to light mode" : "Switch to dark mode"}
-            >
-              {isDark ? (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                </svg>
-              )}
-              <span className={styles.themeLabel}>{isDark ? "Light" : "Dark"}</span>
-            </button>
-          </div>
-
           <button
             type="button"
-            className={styles.notifBtn}
-            onClick={openAdminChatModal}
-            aria-label="Open administrator chat"
-            title="Admin Coordinator Chat"
+            className={styles.themeBtn}
+            onClick={toggleTheme}
+            aria-pressed={isDark}
+            aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+            title={isDark ? "Switch to light mode" : "Switch to dark mode"}
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            </svg>
+            {isDark ? (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            )}
+            <span className={styles.themeLabel}>{isDark ? "Light" : "Dark"}</span>
           </button>
 
           <div className={styles.notifWrap}>
@@ -521,10 +480,6 @@ export default function Header() {
               </button>
             </div>
           )}
-
-          <button className={styles.signOutBtn} type="button" onClick={requestSignOut}>
-            Sign out
-          </button>
         </div>
       </header>
 
@@ -569,49 +524,6 @@ export default function Header() {
               {logoutAllSaving ? "Signing out…" : "Log out all devices"}
             </Button>
           </div>
-        </div>
-      </Modal>
-
-      <Modal
-        open={adminChatOpen}
-        onClose={() => setAdminChatOpen(false)}
-        title="Admin Coordinator Chat"
-        subtitle="Internal Barangay Santolan command channel across active administrators and shifts"
-        icon={<Icon name="community" />}
-        size="wide"
-      >
-        <div className={styles.chatWrap}>
-          {adminChatError && <div className={styles.chatError} role="alert">{adminChatError}</div>}
-          <div className={styles.chatFeed}>
-            {adminChatLoading ? (
-              <p className={styles.notifEmpty}>Loading admin messages…</p>
-            ) : adminChats.length === 0 ? (
-              <p className={styles.notifEmpty}>No admin messages yet. Start the coordination thread below.</p>
-            ) : (
-              adminChats.map((msg) => (
-                <div key={msg.id} className={styles.chatMsg}>
-                  <div className={styles.chatMsgHead}>
-                    <strong>{msg.sender_name || "Admin"}</strong>
-                    <span>{msg.sender_role || "Coordinator"} · {formatDateTime(msg.created_at)}</span>
-                  </div>
-                  <p>{msg.message}</p>
-                </div>
-              ))
-            )}
-          </div>
-          <form className={styles.chatComposer} onSubmit={handleSendAdminChat}>
-            <input
-              type="text"
-              className={styles.chatInput}
-              placeholder="Write a coordination message to fellow administrators…"
-              value={adminChatDraft}
-              onChange={(event) => setAdminChatDraft(event.target.value)}
-              disabled={adminChatSending}
-            />
-            <Button type="submit" loading={adminChatSending}>
-              {adminChatSending ? "Sending…" : "Send"}
-            </Button>
-          </form>
         </div>
       </Modal>
 

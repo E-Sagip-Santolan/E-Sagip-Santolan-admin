@@ -10,6 +10,7 @@ import {
   logoutAllDevices as apiLogoutAllDevices,
 } from "@/lib/api";
 import { can, clearSession, getSession, setUnauthorizedHandler, updateSessionUser } from "@/lib/auth";
+import { clearCache } from "@/lib/cache";
 
 const AuthContext = createContext(null);
 
@@ -22,6 +23,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      clearCache();
       setUser(null);
       setPendingVolunteerCount(null);
       if (pathname !== "/signin" && pathname !== "/login") {
@@ -181,6 +183,7 @@ export function AuthProvider({ children }) {
 
   const clearLocalSession = useCallback(() => {
     clearSession();
+    clearCache();
     setUser(null);
     setPendingVolunteerCount(null);
   }, []);

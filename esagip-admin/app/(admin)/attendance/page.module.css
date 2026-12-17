@@ -27,6 +27,38 @@
   font-size: var(--font-size-sm);
 }
 
+.headerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.personalPanel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.personalControls {
+  display: flex;
+  flex: 1 1 320px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.personalNoteInput {
+  flex: 1 1 240px;
+}
+
+.sectionHeading {
+  margin: 0 0 12px;
+  font-size: var(--font-size-md);
+}
+
 .btnIcon {
   width: 15px;
   height: 15px;

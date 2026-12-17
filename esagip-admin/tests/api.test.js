@@ -210,7 +210,8 @@ test("E-Sagip 1.3 UX & startup helpers support abort cancellation, tab caching, 
   assert.ok(signinSource.includes("getHealth("), "Sign-in page should quietly warm /api/health");
 
   const cacheSource = fs.readFileSync(path.join(__dirname, "..", "lib", "cache.js"), "utf8");
-  assert.ok(cacheSource.includes("30 * 1000"), "Tab cache should default to 30 seconds TTL");
+  assert.ok(cacheSource.includes("5 * 60 * 1000"), "Tab cache should default to 5 minutes TTL");
+  assert.ok(cacheSource.includes("sessionStorage"), "Tab cache should persist in sessionStorage");
   assert.ok(cacheSource.includes("export function invalidateCache"), "Missing invalidateCache export");
 });
 
@@ -320,7 +321,9 @@ test("Pre-defense fixes: Dark mode, font size scaling, WCAG high-contrast text, 
   const headerSource = fs.readFileSync(path.join(__dirname, "..", "components", "Header.js"), "utf8");
   assert.ok(headerSource.includes("Sign out of E-Sagip?"), "Header must show confirm logout modal before signing out");
   assert.ok(headerSource.includes("toggleTheme"), "Header must provide dark mode toggle");
-  assert.ok(headerSource.includes("setFontScale"), "Header must provide font size switcher");
+
+  const prefsSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "preferences", "page.js"), "utf8");
+  assert.ok(prefsSource.includes("setFontScale"), "Preferences page must provide font size switcher");
 
   const opsSource = fs.readFileSync(
     path.join(__dirname, "..", "app", "(admin)", "operations", "page.js"),
@@ -615,7 +618,13 @@ test("Web fixes: Santolan map bounds, dark drawer, table wrapping, collapsible s
 
   const headerSource = fs.readFileSync(path.join(__dirname, "..", "components", "Header.js"), "utf8");
   assert.ok(headerSource.includes("verifyAdminEmailOtp"));
-  assert.ok(headerSource.includes("getAdminChats"));
+  assert.ok(!headerSource.includes("openAdminChatModal"));
+
+  const adminChatSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "admin-chat", "page.js"), "utf8");
+  assert.ok(adminChatSource.includes("getAdminChats"));
+  assert.ok(adminChatSource.includes("getAdminChatPeers"));
+  assert.ok(adminChatSource.includes("postAdminChat"));
+  assert.ok(adminChatSource.includes("announcement"));
 
   const rbacSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "rbac", "page.js"), "utf8");
   assert.ok(rbacSource.includes("isPresetLocked"));
@@ -643,4 +652,44 @@ test("Superadmin CMS: API helpers, /cms page superadmin guard, and Sidebar link"
   const cmsSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "cms", "page.js"), "utf8");
   assert.ok(cmsSource.includes('can("superadmin_only"'));
   assert.ok(cmsSource.includes("updateCmsSettings"));
+});
+
+test("Personal Attendance: Sidebar dropdown, API helpers, and Attendance view switcher", () => {
+  const apiSource = fs.readFileSync(path.join(__dirname, "..", "lib", "api.js"), "utf8");
+  assert.ok(apiSource.includes("export async function getMyAdminAttendance("));
+  assert.ok(apiSource.includes("export async function adminPersonalCheckin("));
+  assert.ok(apiSource.includes("export async function adminPersonalCheckout("));
+  assert.ok(apiSource.includes("/api/admin/me/attendance"));
+
+  const sidebarSource = fs.readFileSync(path.join(__dirname, "..", "components", "Sidebar.js"), "utf8");
+  assert.ok(sidebarSource.includes("Volunteer Attendance"));
+  assert.ok(sidebarSource.includes("Personal Attendance"));
+  assert.ok(sidebarSource.includes("/attendance?view=personal"));
+
+  const attendanceSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "attendance", "page.js"), "utf8");
+  assert.ok(attendanceSource.includes("Select attendance view"));
+  assert.ok(attendanceSource.includes("getMyAdminAttendance"));
+  assert.ok(attendanceSource.includes("adminPersonalCheckin"));
+  assert.ok(attendanceSource.includes("adminPersonalCheckout"));
+});
+
+test("Seasonal themes: ThemeProvider, globals.css palettes, and Header selector", () => {
+  const providerSource = fs.readFileSync(path.join(__dirname, "..", "components", "ThemeProvider.js"), "utf8");
+  assert.ok(providerSource.includes("SEASON_THEMES"));
+  assert.ok(providerSource.includes("winter"));
+  assert.ok(providerSource.includes("summer"));
+
+  const cssSource = fs.readFileSync(path.join(__dirname, "..", "app", "globals.css"), "utf8");
+  assert.ok(cssSource.includes('html[data-season="winter"]'));
+  assert.ok(cssSource.includes('html[data-theme="dark"][data-season="winter"]'));
+  assert.ok(cssSource.includes('html[data-season="summer"]'));
+
+  const ambientSource = fs.readFileSync(path.join(__dirname, "..", "components", "SeasonalAmbient.js"), "utf8");
+  assert.ok(ambientSource.includes("drawSnowflake"));
+
+  const prefsSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "preferences", "page.js"), "utf8");
+  assert.ok(prefsSource.includes("Select seasonal theme"));
+
+  const sidebarSource = fs.readFileSync(path.join(__dirname, "..", "components", "Sidebar.js"), "utf8");
+  assert.ok(sidebarSource.includes('href: "/preferences"'));
 });

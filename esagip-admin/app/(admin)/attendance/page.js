@@ -15,8 +15,11 @@ import Table from "@/components/Table";
 import { useToast } from "@/components/ToastProvider";
 import {
   addManualAttendance,
+  adminPersonalCheckin,
+  adminPersonalCheckout,
   confirmAttendance,
   getAttendance,
+  getMyAdminAttendance,
   getOperations,
   getSignups,
   isAbortError,
@@ -72,7 +75,9 @@ export default function AttendancePage() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const canManageOps = can("operation_management", user);
+  const canConfirmAttendance = can("attendance_confirmation", user);
 
+  const [attendanceView, setAttendanceView] = useState("volunteers");
   const [records, setRecords] = useState([]);
   const [counts, setCounts] = useState({ confirmed: 0, pending: 0, total: 0 });
   const [meta, setMeta] = useState({ page: 1, per_page: 10, total: 0, last_page: 1 });
@@ -82,6 +87,17 @@ export default function AttendancePage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
+
+  // Personal attendance state
+  const [personalRecords, setPersonalRecords] = useState([]);
+  const [activeShift, setActiveShift] = useState(null);
+  const [personalSummary, setPersonalSummary] = useState({ total_shifts: 0, total_hours_rendered: 0 });
+  const [personalMeta, setPersonalMeta] = useState({ page: 1, per_page: 10, total: 0, last_page: 1 });
+  const [personalPage, setPersonalPage] = useState(1);
+  const [personalLoading, setPersonalLoading] = useState(true);
+  const [personalSaving, setPersonalSaving] = useState(false);
+  const [shiftNote, setShiftNote] = useState("");
+  const [myOpRecords, setMyOpRecords] = useState([]);
 
   // Filters
   const [operationFilter, setOperationFilter] = useState("");
@@ -136,8 +152,42 @@ export default function AttendancePage() {
     };
   }, [reloadTick]);
 
-  // Load attendance records (with AbortController cancellation + 30s tab cache)
+  // Sync attendance view with URL query (?view=personal|volunteers) and sidebar clicks
   useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    function syncFromUrl() {
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get("view");
+      if (!canConfirmAttendance) {
+        setAttendanceView("personal");
+        return;
+      }
+      setAttendanceView(requested === "personal" ? "personal" : "volunteers");
+    }
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    window.addEventListener("esagip:attendance-view", syncFromUrl);
+    return () => {
+      window.removeEventListener("popstate", syncFromUrl);
+      window.removeEventListener("esagip:attendance-view", syncFromUrl);
+    };
+  }, [canConfirmAttendance]);
+
+  function handleViewChange(nextView) {
+    if (nextView === "volunteers" && !canConfirmAttendance) return;
+    setAttendanceView(nextView);
+    setError("");
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("view", nextView);
+      window.history.replaceState({}, "", url.toString());
+      window.dispatchEvent(new Event("esagip:attendance-view"));
+    }
+  }
+
+  // Load attendance records (with AbortController cancellation + persistent SWR cache)
+  useEffect(() => {
+    if (attendanceView !== "volunteers" || !canConfirmAttendance) return undefined;
     let active = true;
     const controller = new AbortController();
     const queryParams = {
@@ -146,7 +196,7 @@ export default function AttendancePage() {
       page,
     };
     const cacheKey = makeCacheKey("attendance", queryParams);
-    const cached = getCached(cacheKey);
+    const cached = getCached(cacheKey, { allowStale: true });
     if (cached) {
       Promise.resolve().then(() => {
         if (!active) return;
@@ -154,6 +204,7 @@ export default function AttendancePage() {
         if (cached.counts) setCounts(cached.counts);
         if (cached.meta) setMeta(cached.meta);
         setHasLoadedOnce(true);
+        setLoading(false);
       });
     }
 
@@ -171,7 +222,9 @@ export default function AttendancePage() {
         if (isAbortError(err)) return;
         if (active) {
           setHasLoadedOnce(true);
-          setError(err instanceof Error ? err.message : "Failed to load attendance records.");
+          if (!cached) {
+            setError(err instanceof Error ? err.message : "Failed to load attendance records.");
+          }
         }
       })
       .finally(() => {
@@ -183,7 +236,67 @@ export default function AttendancePage() {
       active = false;
       controller.abort();
     };
-  }, [operationFilter, statusFilter, page, reloadTick]);
+  }, [attendanceView, canConfirmAttendance, operationFilter, statusFilter, page, reloadTick]);
+
+  // Load admin's personal duty attendance + personal operation attendance
+  useEffect(() => {
+    if (attendanceView !== "personal") return undefined;
+    let active = true;
+    const controller = new AbortController();
+    const cacheKey = makeCacheKey("admin-personal-attendance", { page: personalPage });
+    const cached = getCached(cacheKey, { allowStale: true });
+    if (cached) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setPersonalRecords(Array.isArray(cached.data) ? cached.data : []);
+        setActiveShift(cached.active_shift || null);
+        if (cached.summary) setPersonalSummary(cached.summary);
+        if (cached.meta) setPersonalMeta(cached.meta);
+        setPersonalLoading(false);
+      });
+    } else {
+      Promise.resolve().then(() => {
+        if (active) setPersonalLoading(true);
+      });
+    }
+
+    getMyAdminAttendance({ page: personalPage }, { signal: controller.signal })
+      .then((res) => {
+        if (!active) return;
+        setCached(cacheKey, res);
+        setPersonalRecords(Array.isArray(res?.data) ? res.data : []);
+        setActiveShift(res?.active_shift || null);
+        if (res?.summary) setPersonalSummary(res.summary);
+        if (res?.meta) setPersonalMeta(res.meta);
+        setError("");
+      })
+      .catch((err) => {
+        if (isAbortError(err)) return;
+        if (active && !cached) {
+          setError(err instanceof Error ? err.message : "Failed to load personal attendance.");
+        }
+      })
+      .finally(() => {
+        if (active && !controller.signal.aborted) {
+          setPersonalLoading(false);
+        }
+      });
+
+    if (canConfirmAttendance) {
+      getAttendance({ mine: 1, page: 1 }, { signal: controller.signal })
+        .then((res) => {
+          if (active) {
+            setMyOpRecords(Array.isArray(res?.data) ? res.data : []);
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [attendanceView, canConfirmAttendance, personalPage, reloadTick]);
 
   // Load signed-up volunteers when admin picks an operation in Manual Confirmation modal
   useEffect(() => {
@@ -605,24 +718,108 @@ export default function AttendancePage() {
     setPage(1);
   }
 
+  async function handlePersonalClockToggle() {
+    setPersonalSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const payload = shiftNote.trim() ? { notes: shiftNote.trim() } : {};
+      if (activeShift) {
+        await adminPersonalCheckout(payload);
+        setNotice("Checked out of your personal duty shift.");
+        showToast({ message: "Checked out successfully.", variant: "success" });
+      } else {
+        await adminPersonalCheckin(payload);
+        setNotice("Checked in for your personal duty shift.");
+        showToast({ message: "Checked in successfully.", variant: "success" });
+      }
+      setShiftNote("");
+      invalidateCache("admin-personal-attendance");
+      setReloadTick((t) => t + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update personal attendance.");
+    } finally {
+      setPersonalSaving(false);
+    }
+  }
+
+  const personalColumns = [
+    {
+      key: "checked_in_at",
+      label: "CHECK-IN",
+      wrap: true,
+      render: (val) => <span className={styles.mutedText}>{formatDateTime(val)}</span>,
+    },
+    {
+      key: "checked_out_at",
+      label: "CHECK-OUT",
+      wrap: true,
+      render: (val) => (
+        <span className={styles.mutedText}>{val ? formatDateTime(val) : "Active shift"}</span>
+      ),
+    },
+    {
+      key: "hours_rendered",
+      label: "HOURS RENDERED",
+      render: (val) => <strong className={styles.hoursCell}>{formatHours(val)}</strong>,
+    },
+    {
+      key: "notes",
+      label: "NOTES",
+      wrap: true,
+      render: (val) => <span className={styles.mutedText}>{val || "—"}</span>,
+    },
+    {
+      key: "status",
+      label: "STATUS",
+      render: (val) => (
+        <Badge variant={val === "completed" ? "success" : "warning"}>
+          {val === "completed" ? "Completed" : "Active"}
+        </Badge>
+      ),
+    },
+  ];
+
+  const myOpColumns = columns.filter((col) => col.key !== "actions" && col.key !== "volunteer_name");
+
   const startItem = meta.total === 0 ? 0 : (meta.page - 1) * meta.per_page + 1;
   const endItem = Math.min(meta.total, meta.page * meta.per_page);
   const pageNumbers = Array.from({ length: Math.max(1, meta.last_page) }, (_, i) => i + 1);
+  const viewOptions = canConfirmAttendance
+    ? [
+        { value: "volunteers", label: "Volunteer Attendance" },
+        { value: "personal", label: "Personal Attendance" },
+      ]
+    : [{ value: "personal", label: "Personal Attendance" }];
 
   return (
     <div className={styles.page}>
       <div className={styles.headerRow}>
         <div>
-          <h1>Attendance &amp; check-in</h1>
-          <p>Review volunteer check-ins, confirm duty hours, record manual attendance, and manage operation duty codes.</p>
+          <h1>{attendanceView === "personal" ? "Personal attendance" : "Attendance & check-in"}</h1>
+          <p>
+            {attendanceView === "personal"
+              ? "Clock in and out for your admin duty shifts and review your personal attendance log."
+              : "Review volunteer check-ins, confirm duty hours, record manual attendance, and manage operation duty codes."}
+          </p>
         </div>
-        <Button
-          leadingIcon={<Icon name="plus" className={styles.btnIcon} />}
-          onClick={openManualModal}
-          disabled={manualEligibleOps.length === 0}
-        >
-          Manual confirmation
-        </Button>
+        <div className={styles.headerActions}>
+          <Select
+            aria-label="Select attendance view"
+            options={viewOptions}
+            value={attendanceView}
+            onChange={(event) => handleViewChange(event.target.value)}
+          />
+          {attendanceView === "volunteers" && canConfirmAttendance && (
+            <Button
+              leadingIcon={<Icon name="plus" className={styles.btnIcon} />}
+              onClick={openManualModal}
+              disabled={manualEligibleOps.length === 0}
+            >
+              Manual confirmation
+            </Button>
+          )}
+        </div>
       </div>
 
       {notice && (
@@ -638,7 +835,135 @@ export default function AttendancePage() {
         </div>
       )}
 
-      <div className={styles.summaryGrid}>
+      {attendanceView === "personal" ? (
+        <>
+          <div className={styles.summaryGrid}>
+            <Card>
+              <div className={styles.summaryRow}>
+                <span className={`${styles.summaryIcon} ${activeShift ? styles.green : styles.blue}`}>
+                  <Icon name="attendance" />
+                </span>
+                <div>
+                  <span className={styles.summaryLabel}>Current status</span>
+                  <strong className={styles.summaryValue}>{activeShift ? "Clocked In" : "Off Duty"}</strong>
+                  <small className={styles.summaryNote}>
+                    {activeShift ? `Since ${formatDateTime(activeShift.checked_in_at)}` : "Ready to start shift"}
+                  </small>
+                </div>
+              </div>
+            </Card>
+            <Card>
+              <div className={styles.summaryRow}>
+                <span className={`${styles.summaryIcon} ${styles.blue}`}><Icon name="check" /></span>
+                <div>
+                  <span className={styles.summaryLabel}>Total shifts</span>
+                  <strong className={styles.summaryValue}>{personalSummary.total_shifts}</strong>
+                  <small className={styles.summaryNote}>Recorded duty shifts</small>
+                </div>
+              </div>
+            </Card>
+            <Card>
+              <div className={styles.summaryRow}>
+                <span className={`${styles.summaryIcon} ${styles.green}`}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3 2" />
+                  </svg>
+                </span>
+                <div>
+                  <span className={styles.summaryLabel}>Hours rendered</span>
+                  <strong className={styles.summaryValue}>{formatHours(personalSummary.total_hours_rendered)}</strong>
+                  <small className={styles.summaryNote}>Completed personal shifts</small>
+                </div>
+              </div>
+            </Card>
+          </div>
+
+          <Card>
+            <div className={styles.personalPanel}>
+              <div>
+                <h2 className={styles.sectionHeading}>Admin Duty Check-In / Check-Out</h2>
+                <p className={styles.mutedText}>
+                  {activeShift
+                    ? `Active shift started on ${formatDateTime(activeShift.checked_in_at)}. Clock out when your duty ends.`
+                    : "Clock in when starting your barangay or portal duty shift."}
+                </p>
+              </div>
+              <div className={styles.personalControls}>
+                <div className={styles.personalNoteInput}>
+                  <Input
+                    label="Shift note (optional)"
+                    placeholder={activeShift ? "Handover or checkout note…" : "e.g. Morning desk duty"}
+                    value={shiftNote}
+                    onChange={(event) => setShiftNote(event.target.value)}
+                    maxLength={500}
+                  />
+                </div>
+                <Button
+                  variant={activeShift ? "danger" : "primary"}
+                  loading={personalSaving}
+                  onClick={handlePersonalClockToggle}
+                >
+                  {activeShift ? "Clock Out" : "Clock In"}
+                </Button>
+              </div>
+            </div>
+          </Card>
+
+          <Card>
+            <h2 className={styles.sectionHeading}>My Duty Shift History</h2>
+            {personalLoading && personalRecords.length === 0 ? (
+              <TableSkeleton rows={4} columns={5} />
+            ) : (
+              <Table
+                columns={personalColumns}
+                rows={personalRecords}
+                loading={personalLoading}
+                emptyMessage="No personal duty shifts recorded yet."
+              />
+            )}
+            {personalMeta.last_page > 1 && (
+              <div className={styles.pagination}>
+                <span className={styles.paginationText}>
+                  Page {personalMeta.page} of {personalMeta.last_page} ({personalMeta.total} shifts)
+                </span>
+                <div className={styles.pageButtons}>
+                  <button
+                    type="button"
+                    className={styles.pageBtn}
+                    disabled={personalMeta.page <= 1 || personalLoading}
+                    onClick={() => setPersonalPage((p) => Math.max(1, p - 1))}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.pageBtn}
+                    disabled={personalMeta.page >= personalMeta.last_page || personalLoading}
+                    onClick={() => setPersonalPage((p) => Math.min(personalMeta.last_page, p + 1))}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </Card>
+
+          {canConfirmAttendance && (
+            <Card>
+              <h2 className={styles.sectionHeading}>My Operation Attendance</h2>
+              <Table
+                columns={myOpColumns}
+                rows={myOpRecords}
+                loading={false}
+                emptyMessage="No personal operation attendance records."
+              />
+            </Card>
+          )}
+        </>
+      ) : (
+        <>
+          <div className={styles.summaryGrid}>
         <Card>
           <div className={styles.summaryRow}>
             <span className={`${styles.summaryIcon} ${styles.green}`}><Icon name="check" /></span>
@@ -842,6 +1167,8 @@ export default function AttendancePage() {
           </div>
         </div>
       </Card>
+        </>
+      )}
 
       {/* Regenerate Check-in Code Confirmation Modal */}
       <Modal

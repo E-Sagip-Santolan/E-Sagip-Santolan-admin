@@ -1,5 +1,6 @@
 import "./globals.css";
 import { AuthProvider } from "@/components/AuthProvider";
+import SeasonalAmbient from "@/components/SeasonalAmbient";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { ToastProvider } from "@/components/ToastProvider";
 
@@ -20,6 +21,7 @@ export default function RootLayout({ children }) {
     <html lang="en" suppressHydrationWarning>
       <body>
         <ThemeProvider>
+          <SeasonalAmbient />
           <AuthProvider>
             <ToastProvider>{children}</ToastProvider>
           </AuthProvider>

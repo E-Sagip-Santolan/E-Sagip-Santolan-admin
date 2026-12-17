@@ -3,40 +3,102 @@
   z-index: 10;
   top: 0;
   display: flex;
-  min-height: 78px;
+  min-height: 72px;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: 12px 30px;
+  gap: 16px;
+  padding: 10px 24px;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-header-bg);
   backdrop-filter: blur(12px);
 }
 
 .heading {
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .heading span {
   display: block;
-  margin-bottom: 3px;
+  margin-bottom: 2px;
   color: var(--color-text-muted);
   font-size: 0.5625rem;
   font-weight: 800;
   letter-spacing: 0.14em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .heading h1 {
   margin: 0;
   font-size: var(--font-size-sm);
   font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .actions {
   position: relative;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
+  gap: 8px;
+}
+
+.displayWrap {
+  position: relative;
+}
+
+.iconBtn {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.iconBtn:hover {
+  background: var(--color-surface-subtle);
+}
+
+.iconBtn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.displayPopover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  display: grid;
+  gap: 12px;
+  width: 260px;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: 0 14px 30px rgb(15 23 42 / 14%);
+}
+
+.displayRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
+}
+
+.displayLabel {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
 }
 
 .a11yGroup {
@@ -104,6 +166,23 @@
   flex: 0 0 auto;
 }
 
+.seasonSelect {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.seasonSelect:hover {
+  background: var(--color-surface-subtle);
+}
+
 .profileBtn {
   display: inline-flex;
   align-items: center;
@@ -143,6 +222,11 @@
 }
 
 .profileText strong {
+  display: block;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--color-text);
   font-size: var(--font-size-xs);
   font-weight: 700;

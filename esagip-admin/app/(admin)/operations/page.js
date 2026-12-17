@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import Badge from "@/components/Badge";
 import Button from "@/components/Button";
@@ -113,6 +113,7 @@ export default function OperationsPage() {
   const [createdCodeBanner, setCreatedCodeBanner] = useState(null); // { title, code }
   const [copiedCodeKey, setCopiedCodeKey] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
+  const lastReloadTickRef = useRef(0);
 
   // Filters
   const [statusFilter, setStatusFilter] = useState("");
@@ -156,14 +157,33 @@ export default function OperationsPage() {
 
   useEffect(() => {
     let active = true;
+    const META_CACHE_TTL_MS = 30 * 60 * 1000;
+    const cachedSkills = getCached("operations-skills", { allowStale: true });
+    if (Array.isArray(cachedSkills)) {
+      Promise.resolve().then(() => {
+        if (active) setSkills(cachedSkills);
+      });
+    }
+    const cachedZones = getCached("operations-zones", { allowStale: true });
+    if (Array.isArray(cachedZones) && cachedZones.length > 0) {
+      Promise.resolve().then(() => {
+        if (active) setZones(cachedZones);
+      });
+    }
     getSkills()
       .then((res) => {
-        if (active && Array.isArray(res?.data)) setSkills(res.data);
+        if (active && Array.isArray(res?.data)) {
+          setSkills(res.data);
+          setCached("operations-skills", res.data, META_CACHE_TTL_MS);
+        }
       })
       .catch(() => {});
     getZones()
       .then((res) => {
-        if (active && Array.isArray(res?.data) && res.data.length > 0) setZones(res.data);
+        if (active && Array.isArray(res?.data) && res.data.length > 0) {
+          setZones(res.data);
+          setCached("operations-zones", res.data, META_CACHE_TTL_MS);
+        }
       })
       .catch(() => {});
     return () => {
@@ -177,9 +197,8 @@ export default function OperationsPage() {
     let lastFocusRefresh = 0;
     function handleWindowFocus() {
       const now = Date.now();
-      if (now - lastFocusRefresh < 5000) return;
+      if (now - lastFocusRefresh < 30000) return;
       lastFocusRefresh = now;
-      invalidateCache("operations");
       setReloadTick((t) => t + 1);
     }
     window.addEventListener("focus", handleWindowFocus);
@@ -189,7 +208,6 @@ export default function OperationsPage() {
   useEffect(() => {
     const timer = setTimeout(() => {
       if (search !== debouncedSearch) {
-        setLoading(true);
         setDebouncedSearch(search);
         setPage(1);
       }
@@ -199,7 +217,10 @@ export default function OperationsPage() {
 
   useEffect(() => {
     let active = true;
-    const controller = new AbortController();
+    const OPERATIONS_CACHE_TTL_MS = 10 * 60 * 1000;
+    const isReloadTriggered = reloadTick !== lastReloadTickRef.current;
+    lastReloadTickRef.current = reloadTick;
+
     const isArchivedTab = statusFilter === "archived";
     const queryParams = {
       status: isArchivedTab ? "" : statusFilter,
@@ -211,20 +232,34 @@ export default function OperationsPage() {
       per_page: 10,
     };
     const cacheKey = makeCacheKey("operations", queryParams);
-    const cached = getCached(cacheKey);
+    const freshCached = !isReloadTriggered ? getCached(cacheKey) : null;
+    const cached = freshCached || getCached(cacheKey, { allowStale: true });
+
     if (cached) {
       Promise.resolve().then(() => {
         if (!active) return;
         setOperations(Array.isArray(cached.data) ? cached.data : []);
         if (cached.meta) setMeta(cached.meta);
         setHasLoadedOnce(true);
+        setLoading(false);
+        setError("");
+      });
+      if (freshCached) {
+        return () => {
+          active = false;
+        };
+      }
+    } else {
+      Promise.resolve().then(() => {
+        if (active) setLoading(true);
       });
     }
 
+    const controller = new AbortController();
     getOperations(queryParams, { signal: controller.signal })
       .then((res) => {
         if (!active) return;
-        setCached(cacheKey, res);
+        setCached(cacheKey, res, OPERATIONS_CACHE_TTL_MS);
         setOperations(Array.isArray(res?.data) ? res.data : []);
         if (res?.meta) setMeta(res.meta);
         setHasLoadedOnce(true);
@@ -234,7 +269,9 @@ export default function OperationsPage() {
         if (isAbortError(err)) return;
         if (active) {
           setHasLoadedOnce(true);
-          setError(err instanceof Error ? err.message : "Failed to load operations.");
+          if (!cached) {
+            setError(err instanceof Error ? err.message : "Failed to load operations.");
+          }
         }
       })
       .finally(() => {
@@ -269,7 +306,6 @@ export default function OperationsPage() {
   const hasActiveFilters = Boolean(statusFilter || hazardFilter || skillFilter || search.trim());
 
   function handleClearFilters() {
-    setLoading(true);
     setStatusFilter("");
     setHazardFilter("");
     setSkillFilter("");
@@ -732,7 +768,6 @@ export default function OperationsPage() {
                 className={`${styles.tab} ${statusFilter === tab.value ? styles.tabActive : ""}`.trim()}
                 onClick={() => {
                   if (statusFilter !== tab.value) {
-                    setLoading(true);
                     setStatusFilter(tab.value);
                     setPage(1);
                   }
@@ -759,7 +794,6 @@ export default function OperationsPage() {
               options={[{ value: "", label: "All hazards" }, ...HAZARD_TYPE_OPTIONS]}
               value={hazardFilter}
               onChange={(event) => {
-                setLoading(true);
                 setHazardFilter(event.target.value);
                 setPage(1);
               }}
@@ -769,7 +803,6 @@ export default function OperationsPage() {
               options={skillOptions}
               value={skillFilter}
               onChange={(event) => {
-                setLoading(true);
                 setSkillFilter(event.target.value);
                 setPage(1);
               }}
@@ -1027,7 +1060,6 @@ export default function OperationsPage() {
               className={styles.pageBtn}
               disabled={meta.page <= 1 || loading}
               onClick={() => {
-                setLoading(true);
                 setPage((p) => Math.max(1, p - 1));
               }}
             >
@@ -1040,7 +1072,6 @@ export default function OperationsPage() {
                 className={`${styles.pageBtn} ${num === meta.page ? styles.pageBtnActive : ""}`.trim()}
                 onClick={() => {
                   if (num !== meta.page) {
-                    setLoading(true);
                     setPage(num);
                   }
                 }}
@@ -1054,7 +1085,6 @@ export default function OperationsPage() {
               className={styles.pageBtn}
               disabled={meta.page >= meta.last_page || loading}
               onClick={() => {
-                setLoading(true);
                 setPage((p) => Math.min(meta.last_page, p + 1));
               }}
             >

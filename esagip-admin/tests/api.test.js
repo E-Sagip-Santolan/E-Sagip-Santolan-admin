@@ -652,6 +652,17 @@ test("Superadmin CMS: API helpers, /cms page superadmin guard, and Sidebar link"
   const cmsSource = fs.readFileSync(path.join(__dirname, "..", "app", "(admin)", "cms", "page.js"), "utf8");
   assert.ok(cmsSource.includes('can("superadmin_only"'));
   assert.ok(cmsSource.includes("updateCmsSettings"));
+  assert.ok(cmsSource.includes("Live Page Embed"));
+  assert.ok(cmsSource.includes("esagip:cms-preview"));
+  assert.ok(cmsSource.includes("esagip:cms-select"));
+
+  const signinSource = fs.readFileSync(path.join(__dirname, "..", "app", "signin", "page.js"), "utf8");
+  assert.ok(signinSource.includes("cms_preview"));
+  assert.ok(signinSource.includes("signin_welcome_title"));
+
+  const portalCmsSource = fs.readFileSync(path.join(__dirname, "..", "components", "PortalCmsLayer.js"), "utf8");
+  assert.ok(portalCmsSource.includes("ui_text_overrides"));
+  assert.ok(portalCmsSource.includes("esagip:cms-select-text"));
 });
 
 test("Personal Attendance: Sidebar dropdown, API helpers, and Attendance view switcher", () => {
@@ -692,4 +703,13 @@ test("Seasonal themes: ThemeProvider, globals.css palettes, and Header selector"
 
   const sidebarSource = fs.readFileSync(path.join(__dirname, "..", "components", "Sidebar.js"), "utf8");
   assert.ok(sidebarSource.includes('href: "/preferences"'));
+
+  const aboutSource = fs.readFileSync(path.join(__dirname, "..", "app", "about", "page.js"), "utf8");
+  assert.ok(aboutSource.includes("Faster disaster coordination for Barangay Santolan."));
+  assert.ok(aboutSource.includes("For BDRRMC Admins"));
+
+  for (const slug of ["about", "privacy", "terms", "contact", "whats-new", "help"]) {
+    const pageSource = fs.readFileSync(path.join(__dirname, "..", "app", slug, "page.js"), "utf8");
+    assert.ok(pageSource.includes("PublicShell"), `Expected ${slug} page to use PublicShell`);
+  }
 });

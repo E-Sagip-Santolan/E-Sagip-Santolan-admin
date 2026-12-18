@@ -94,6 +94,95 @@ html[data-theme="dark"] {
   --shadow-card: 0 4px 18px rgb(0 0 0 / 38%);
 }
 
+/* Seasonal theme palettes: Winter & Summer */
+html[data-season="winter"] {
+  --color-page: #f0f6fc;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #e6f0fa;
+  --color-header-bg: rgb(248 251 255 / 95%);
+  --color-border: #cbdcf0;
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-primary-soft: #dbeafe;
+  --color-navy: #1e3a8a;
+  --color-avatar-bg: #e0f2fe;
+  --color-avatar-text: #0369a1;
+  --color-code-panel-bg: linear-gradient(135deg, #e0f2fe 0%, #ffffff 55%, #eef2ff 100%);
+  --color-code-display: #1e3a8a;
+}
+
+html[data-season="winter"] body {
+  background-image:
+    radial-gradient(circle at 12% 14%, rgb(147 197 253 / 24%), transparent 42%),
+    radial-gradient(circle at 86% 82%, rgb(165 180 252 / 20%), transparent 44%);
+}
+
+html[data-theme="dark"][data-season="winter"] {
+  --color-page: #070b18;
+  --color-surface: #0e1529;
+  --color-surface-subtle: #17213c;
+  --color-header-bg: rgb(14 21 41 / 92%);
+  --color-border: #253459;
+  --color-primary: #6366f1;
+  --color-primary-hover: #4f46e5;
+  --color-primary-soft: rgb(99 102 241 / 22%);
+  --color-navy: #312e81;
+  --color-avatar-bg: rgb(56 189 248 / 20%);
+  --color-avatar-text: #bae6fd;
+  --color-code-panel-bg: linear-gradient(135deg, #171f42 0%, #0e1529 58%, #1a1838 100%);
+  --color-code-display: #c7d2fe;
+}
+
+html[data-theme="dark"][data-season="winter"] body {
+  background-image:
+    radial-gradient(circle at 18% 18%, rgb(79 70 229 / 24%), transparent 45%),
+    radial-gradient(circle at 82% 84%, rgb(217 119 6 / 16%), transparent 46%);
+}
+
+html[data-season="summer"] {
+  --color-page: #fffaf2;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #fef3e2;
+  --color-header-bg: rgb(255 252 246 / 95%);
+  --color-border: #f3dcc0;
+  --color-primary: #d97706;
+  --color-primary-hover: #b45309;
+  --color-primary-soft: #fef3c7;
+  --color-navy: #0f766e;
+  --color-avatar-bg: #ccfbf1;
+  --color-avatar-text: #0f766e;
+  --color-code-panel-bg: linear-gradient(135deg, #fffbeb 0%, #ffffff 55%, #ecfeff 100%);
+  --color-code-display: #92400e;
+}
+
+html[data-season="summer"] body {
+  background-image:
+    radial-gradient(circle at 16% 14%, rgb(251 191 36 / 22%), transparent 44%),
+    radial-gradient(circle at 86% 84%, rgb(45 212 191 / 16%), transparent 44%);
+}
+
+html[data-theme="dark"][data-season="summer"] {
+  --color-page: #140e07;
+  --color-surface: #1f160b;
+  --color-surface-subtle: #2d2011;
+  --color-header-bg: rgb(31 22 11 / 92%);
+  --color-border: #4a341c;
+  --color-primary: #fbbf24;
+  --color-primary-hover: #f59e0b;
+  --color-primary-soft: rgb(251 191 36 / 20%);
+  --color-navy: #115e59;
+  --color-avatar-bg: rgb(45 212 191 / 20%);
+  --color-avatar-text: #99f6e4;
+  --color-code-panel-bg: linear-gradient(135deg, #3d2508 0%, #1f160b 60%, #102a2a 100%);
+  --color-code-display: #fde68a;
+}
+
+html[data-theme="dark"][data-season="summer"] body {
+  background-image:
+    radial-gradient(circle at 16% 18%, rgb(245 158 11 / 22%), transparent 45%),
+    radial-gradient(circle at 84% 84%, rgb(20 184 166 / 16%), transparent 45%);
+}
+
 html[data-font-scale="normal"] {
   font-size: 100%;
 }

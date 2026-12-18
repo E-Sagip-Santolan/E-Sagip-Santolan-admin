@@ -222,6 +222,73 @@
   font-weight: 600;
 }
 
+.navGroup {
+  display: grid;
+  gap: 2px;
+}
+
+.dropdownTrigger {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chevron {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  color: var(--color-text-muted);
+  transition: transform 140ms ease;
+  flex: 0 0 auto;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+}
+
+.subNav {
+  display: grid;
+  gap: 2px;
+  padding-left: 24px;
+  margin-bottom: 4px;
+}
+
+.subLink {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.subLink:hover {
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+}
+
+.subLinkActive {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.subDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.7;
+  flex: 0 0 auto;
+}
+
 @media (max-width: 900px) {
   .sidebar {
     width: 72px;

@@ -2009,11 +2009,16 @@ function computeMockHours(record) {
 
 export async function getAttendance(params = {}, { signal } = {}) {
   if (isMockMode()) {
-    const { operation_id: operationId, status, page = 1 } = params;
+    const { operation_id: operationId, status, mine, page = 1 } = params;
     let scoped = mockAttendance.map((row) => ({ ...row, hours: computeMockHours(row) }));
 
     if (operationId) {
       scoped = scoped.filter((row) => String(row.operation_id) === String(operationId));
+    }
+
+    if (mine) {
+      const actor = getMockCurrentUser();
+      scoped = scoped.filter((row) => String(row.user_id) === String(actor?.id));
     }
 
     const counts = {
@@ -2042,6 +2047,91 @@ export async function getAttendance(params = {}, { signal } = {}) {
   }
 
   return apiRequest(`/api/admin/attendance${buildQuery(params)}`, { signal });
+}
+
+const mockPersonalAttendance = [];
+
+export async function getMyAdminAttendance(params = {}, { signal } = {}) {
+  if (isMockMode()) {
+    const actor = getMockCurrentUser();
+    const mine = mockPersonalAttendance.filter((row) => String(row.user_id) === String(actor?.id));
+    const activeShift = mine.find((row) => row.status === "active") || null;
+    const totalHours = mine
+      .filter((row) => row.status === "completed")
+      .reduce((sum, row) => sum + (Number(row.hours_rendered) || 0), 0);
+    const page = Math.max(1, Number(params.page) || 1);
+    const perPage = 10;
+    const total = mine.length;
+    const lastPage = Math.max(1, Math.ceil(total / perPage));
+    const start = (page - 1) * perPage;
+    return {
+      data: mine.slice(start, start + perPage),
+      active_shift: activeShift,
+      summary: {
+        total_shifts: total,
+        total_hours_rendered: Math.round(totalHours * 100) / 100,
+      },
+      meta: { page, per_page: perPage, total, last_page: lastPage },
+      message: "OK",
+    };
+  }
+
+  return apiRequest(`/api/admin/me/attendance${buildQuery(params)}`, { signal });
+}
+
+export async function adminPersonalCheckin(payload = {}) {
+  if (isMockMode()) {
+    const actor = getMockCurrentUser();
+    const active = mockPersonalAttendance.find(
+      (row) => String(row.user_id) === String(actor?.id) && row.status === "active",
+    );
+    if (active) {
+      throw new ApiError("You are already checked in for an active shift.", { status: 422 });
+    }
+    const created = {
+      id: Date.now(),
+      user_id: actor?.id ?? 1,
+      admin_name: actor?.name || "Admin",
+      checked_in_at: new Date().toISOString(),
+      checked_out_at: null,
+      hours_rendered: null,
+      status: "active",
+      notes: payload?.notes ? String(payload.notes).trim() : null,
+    };
+    mockPersonalAttendance.unshift(created);
+    return { data: created, message: "Checked in successfully." };
+  }
+
+  return apiRequest("/api/admin/me/attendance/checkin", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function adminPersonalCheckout(payload = {}) {
+  if (isMockMode()) {
+    const actor = getMockCurrentUser();
+    const active = mockPersonalAttendance.find(
+      (row) => String(row.user_id) === String(actor?.id) && row.status === "active",
+    );
+    if (!active) {
+      throw new ApiError("No active shift found to check out from.", { status: 422 });
+    }
+    const now = new Date();
+    const diffHours = Math.max(0, (now.getTime() - new Date(active.checked_in_at).getTime()) / 3600000);
+    active.checked_out_at = now.toISOString();
+    active.hours_rendered = Math.round(diffHours * 100) / 100;
+    active.status = "completed";
+    if (payload?.notes && String(payload.notes).trim()) {
+      active.notes = String(payload.notes).trim();
+    }
+    return { data: active, message: "Checked out successfully." };
+  }
+
+  return apiRequest("/api/admin/me/attendance/checkout", {
+    method: "POST",
+    body: payload,
+  });
 }
 
 export async function confirmAttendance(id) {
@@ -3316,35 +3406,89 @@ export async function linkAdminGoogleAccount({ id_token }) {
 let mockAdminChats = [
   {
     id: 1,
+    channel: "general",
+    sender_id: 1,
     sender_name: "Pedro Bangkal",
     sender_role: "Superadmin",
+    recipient_id: null,
+    recipient_name: null,
     message: "Team reminder: verify volunteer valid IDs before Saturday's Tawiran drainage clearing.",
     created_at: "2026-12-12T08:30:00+08:00",
   },
   {
     id: 2,
+    channel: "general",
+    sender_id: 2,
     sender_name: "Elena Santos",
     sender_role: "Admin",
+    recipient_id: null,
+    recipient_name: null,
     message: "Copy! Already posted evacuation center updates for Santolan Elementary School.",
     created_at: "2026-12-12T09:15:00+08:00",
   },
+  {
+    id: 3,
+    channel: "announcement",
+    sender_id: 1,
+    sender_name: "Pedro Bangkal",
+    sender_role: "Superadmin",
+    recipient_id: null,
+    recipient_name: null,
+    message: "Mandatory BDRRMC coordinator briefing this Saturday at 8:00 AM.",
+    created_at: "2026-12-16T08:00:00+08:00",
+  },
 ];
 
-export async function getAdminChats() {
+export async function getAdminChatPeers() {
   if (isMockMode()) {
-    return { data: [...mockAdminChats], message: "OK" };
+    const me = getSession()?.user;
+    const peers = mockAdmins
+      .filter((a) => a.is_active !== false && String(a.id) !== String(me?.id))
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        email: a.email,
+        role: a.role === "superadmin" ? "Superadmin" : "Admin",
+      }));
+    return { data: peers, message: "OK" };
+  }
+  return apiRequest("/api/admin/chats/peers");
+}
+
+export async function getAdminChats({ channel = "general", recipient_id = null, signal } = {}) {
+  const filterLocal = () => {
+    const meId = getSession()?.user?.id;
+    const list = mockAdminChats.filter((item) => {
+      if ((item.channel || "general") !== channel) return false;
+      if (channel === "dm") {
+        return (
+          (String(item.sender_id) === String(meId) && String(item.recipient_id) === String(recipient_id)) ||
+          (String(item.sender_id) === String(recipient_id) && String(item.recipient_id) === String(meId))
+        );
+      }
+      return true;
+    });
+    return { data: list, message: "OK" };
+  };
+
+  if (isMockMode()) {
+    return filterLocal();
   }
   try {
-    return await apiRequest("/api/admin/chats");
+    const params = { channel };
+    if (channel === "dm" && recipient_id) {
+      params.recipient_id = recipient_id;
+    }
+    return await apiRequest(`/api/admin/chats${buildQuery(params)}`, { signal });
   } catch (err) {
     if (err?.status === 404 || err?.status === 501) {
-      return { data: [...mockAdminChats], source: "fallback", message: "OK" };
+      return { ...filterLocal(), source: "fallback" };
     }
     throw err;
   }
 }
 
-export async function postAdminChat({ message }) {
+export async function postAdminChat({ message, channel = "general", recipient_id = null }) {
   const cleanMsg = String(message || "").trim();
   if (!cleanMsg) {
     throw new ApiError("Message cannot be empty.", {
@@ -3352,12 +3496,23 @@ export async function postAdminChat({ message }) {
       errors: { message: ["Please enter a message before sending."] },
     });
   }
+  if (channel === "dm" && !recipient_id) {
+    throw new ApiError("Select an administrator to send a direct message.", {
+      status: 422,
+      errors: { recipient_id: ["Select an administrator to message."] },
+    });
+  }
   const createLocal = () => {
     const user = getSession()?.user;
+    const peer = recipient_id ? mockAdmins.find((a) => String(a.id) === String(recipient_id)) : null;
     const item = {
       id: Date.now(),
+      channel,
+      sender_id: user?.id || 1,
       sender_name: user?.name || "Coordinator",
       sender_role: user?.role === "superadmin" ? "Superadmin" : "Admin",
+      recipient_id: channel === "dm" ? Number(recipient_id) : null,
+      recipient_name: channel === "dm" ? peer?.name || "Admin" : null,
       message: cleanMsg,
       created_at: new Date().toISOString(),
     };
@@ -3367,9 +3522,13 @@ export async function postAdminChat({ message }) {
 
   if (isMockMode()) return createLocal();
   try {
+    const body = { message: cleanMsg, channel };
+    if (channel === "dm" && recipient_id) {
+      body.recipient_id = Number(recipient_id);
+    }
     return await apiRequest("/api/admin/chats", {
       method: "POST",
-      body: { message: cleanMsg },
+      body,
     });
   } catch (err) {
     if (err?.status === 404 || err?.status === 501) {

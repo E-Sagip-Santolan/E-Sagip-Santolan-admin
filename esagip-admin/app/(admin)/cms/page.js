@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import Badge from "@/components/Badge";
 import Button from "@/components/Button";
@@ -20,6 +20,22 @@ const GROUPS = [
   { id: "rules", label: "Operational Rules" },
 ];
 
+const EMBED_PAGES = [
+  { path: "/dashboard", label: "Dashboard" },
+  { path: "/volunteers", label: "Volunteers" },
+  { path: "/operations", label: "Operations" },
+  { path: "/attendance", label: "Attendance" },
+  { path: "/community", label: "Community" },
+  { path: "/reports", label: "Reports" },
+  { path: "/admin-chat", label: "Admin Chat" },
+  { path: "/signin", label: "Sign In" },
+  { path: "/about", label: "About us" },
+  { path: "/privacy", label: "Data privacy" },
+  { path: "/terms", label: "Terms" },
+  { path: "/contact", label: "Contact us" },
+  { path: "/help", label: "Help / FAQ" },
+];
+
 export default function CmsSettingsPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -30,6 +46,11 @@ export default function CmsSettingsPage() {
   const [draftValues, setDraftValues] = useState({});
   const [focusedKey, setFocusedKey] = useState(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewMode, setPreviewMode] = useState("embed"); // "embed" | "fields"
+  const [embedPath, setEmbedPath] = useState("/dashboard");
+  const [embedViewport, setEmbedViewport] = useState("desktop"); // "desktop" | "mobile"
+  const [selectedEmbedField, setSelectedEmbedField] = useState(null); // { type: "setting" | "text", key, label, originalText }
+  const iframeRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -78,6 +99,50 @@ export default function CmsSettingsPage() {
     () => items.filter((item) => item.group === activeGroup),
     [items, activeGroup],
   );
+
+  function pushDraftToEmbed() {
+    if (typeof window === "undefined") return;
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage(
+      { type: "esagip:cms-preview", values: draftValues },
+      window.location.origin,
+    );
+  }
+
+  useEffect(() => {
+    if (!previewOpen || previewMode !== "embed") return;
+    pushDraftToEmbed();
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    function handleFrameMessage(event) {
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type === "esagip:cms-select" && event.data.field) {
+        const key = event.data.field;
+        const matched = items.find((item) => item.key === key);
+        setSelectedEmbedField({
+          type: "setting",
+          key,
+          label: matched?.label || event.data.label || key,
+        });
+        setFocusedKey(key);
+        setDraftValues((prev) =>
+          prev[key] !== undefined ? prev : { ...prev, [key]: event.data.value ?? "" },
+        );
+      } else if (event.data?.type === "esagip:cms-select-text" && event.data.originalText) {
+        setSelectedEmbedField({
+          type: "text",
+          key: "ui_text_overrides",
+          label: "Portal Text Override",
+          originalText: event.data.originalText,
+        });
+      }
+    }
+    window.addEventListener("message", handleFrameMessage);
+    return () => window.removeEventListener("message", handleFrameMessage);
+  }, [items]);
 
   if (!isSuperadmin) {
     return (
@@ -156,6 +221,26 @@ export default function CmsSettingsPage() {
     return styles.hlBox;
   }
 
+  function getUiTextOverrides() {
+    try {
+      const parsed = JSON.parse(draftValues.ui_text_overrides || "{}");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function handleUiTextOverrideChange(originalText, nextText) {
+    const current = getUiTextOverrides();
+    const updated = { ...current };
+    if (!nextText || nextText === originalText) {
+      delete updated[originalText];
+    } else {
+      updated[originalText] = nextText;
+    }
+    handleChange("ui_text_overrides", JSON.stringify(updated));
+  }
+
   const orgName = draftValues.org_name || "Barangay Santolan BDRRMC";
   const tagline = draftValues.app_tagline || "Where Help Meets Hope";
   const orgAddress = draftValues.org_address || "Barangay Santolan Hall, Pasig City";
@@ -174,7 +259,7 @@ export default function CmsSettingsPage() {
     .replaceAll("{operations}", "3");
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-cms-no-override="true">
       <div className={styles.topBar}>
         <div className={styles.tabs} role="tablist" aria-label="CMS setting groups">
           {GROUPS.map((group) => (
@@ -317,31 +402,165 @@ export default function CmsSettingsPage() {
       <Modal
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
-        title={`Live Preview — ${GROUPS.find((g) => g.id === activeGroup)?.label || "CMS"}`}
-        subtitle="Highlighted boxes show the exact fields you edited (amber) or last focused (blue)."
+        title={`Live Preview — ${previewMode === "embed" ? (EMBED_PAGES.find((p) => p.path === embedPath)?.label || embedPath) : (GROUPS.find((g) => g.id === activeGroup)?.label || "CMS")}`}
+        subtitle={
+          previewMode === "embed"
+            ? "Actual embedded page preview with your live unsaved CMS edits applied."
+            : "Highlighted boxes show the exact fields you edited (amber) or last focused (blue)."
+        }
         icon={<Icon name="community" />}
         size="wide"
       >
         <div className={styles.previewModalBody}>
           <div className={styles.previewLegend}>
             <div className={styles.tabs}>
-              {GROUPS.map((group) => (
-                <button
-                  key={group.id}
-                  type="button"
-                  className={`${styles.tabBtn} ${activeGroup === group.id ? styles.tabBtnActive : ""}`}
-                  onClick={() => setActiveGroup(group.id)}
-                >
-                  {group.label}
-                </button>
-              ))}
+              <button
+                type="button"
+                className={`${styles.tabBtn} ${previewMode === "embed" ? styles.tabBtnActive : ""}`}
+                onClick={() => setPreviewMode("embed")}
+              >
+                Live Page Embed
+              </button>
+              <button
+                type="button"
+                className={`${styles.tabBtn} ${previewMode === "fields" ? styles.tabBtnActive : ""}`}
+                onClick={() => setPreviewMode("fields")}
+              >
+                Field Highlights
+              </button>
             </div>
             <span>
               {dirtyEntries.length
-                ? `${dirtyEntries.length} pending change(s) highlighted`
-                : "No unsaved changes yet"}
+                ? `${dirtyEntries.length} pending change(s)`
+                : "Synced with saved CMS"}
             </span>
           </div>
+
+          {previewMode === "embed" ? (
+            <div className={styles.embedWrap}>
+              <div className={styles.embedToolbar}>
+                <div className={styles.embedPages} role="tablist" aria-label="Select page to preview">
+                  {EMBED_PAGES.map((pg) => (
+                    <button
+                      key={pg.path}
+                      type="button"
+                      role="tab"
+                      aria-selected={embedPath === pg.path}
+                      className={`${styles.embedPageBtn} ${embedPath === pg.path ? styles.embedPageBtnActive : ""}`}
+                      onClick={() => setEmbedPath(pg.path)}
+                    >
+                      {pg.label}
+                    </button>
+                  ))}
+                </div>
+                <div className={styles.embedControls}>
+                  <button
+                    type="button"
+                    className={`${styles.embedPageBtn} ${embedViewport === "desktop" ? styles.embedPageBtnActive : ""}`}
+                    onClick={() => setEmbedViewport("desktop")}
+                  >
+                    Desktop
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.embedPageBtn} ${embedViewport === "mobile" ? styles.embedPageBtnActive : ""}`}
+                    onClick={() => setEmbedViewport("mobile")}
+                  >
+                    Mobile
+                  </button>
+                  <a
+                    href={embedPath}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.embedOpenLink}
+                  >
+                    Open ↗
+                  </a>
+                </div>
+              </div>
+
+              <div className={styles.embedQuickBar}>
+                {selectedEmbedField ? (
+                  <div className={styles.embedQuickEditor}>
+                    <div className={styles.embedQuickHeader}>
+                      <strong>Editing: {selectedEmbedField.label}</strong>
+                      <code>
+                        {selectedEmbedField.type === "text"
+                          ? selectedEmbedField.originalText
+                          : selectedEmbedField.key}
+                      </code>
+                      {selectedEmbedField.type === "text" && (
+                        <button
+                          type="button"
+                          className={styles.embedQuickClose}
+                          onClick={() => handleUiTextOverrideChange(selectedEmbedField.originalText, "")}
+                        >
+                          Reset default
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={styles.embedQuickClose}
+                        onClick={() => setSelectedEmbedField(null)}
+                      >
+                        Done
+                      </button>
+                    </div>
+                    {selectedEmbedField.type === "text" ? (
+                      <input
+                        type="text"
+                        className={styles.embedQuickInput}
+                        value={
+                          getUiTextOverrides()[selectedEmbedField.originalText] ??
+                          selectedEmbedField.originalText
+                        }
+                        onChange={(e) =>
+                          handleUiTextOverrideChange(selectedEmbedField.originalText, e.target.value)
+                        }
+                        placeholder="Enter replacement text…"
+                      />
+                    ) : (
+                      <input
+                        type="text"
+                        className={styles.embedQuickInput}
+                        value={draftValues[selectedEmbedField.key] ?? ""}
+                        onChange={(e) => handleChange(selectedEmbedField.key, e.target.value)}
+                        placeholder={`Enter text for ${selectedEmbedField.label}…`}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <p className={styles.hintText}>
+                    Tip: Click any text inside the preview below (Dashboard, Operations, Sign In, etc.) to edit it live for all Admin &amp; Superadmin accounts.
+                  </p>
+                )}
+              </div>
+
+              <div className={styles.embedStage}>
+                <iframe
+                  ref={iframeRef}
+                  key={embedPath}
+                  src={`${embedPath}?cms_preview=1`}
+                  title={`Live preview of ${embedPath}`}
+                  className={`${styles.embedFrame} ${embedViewport === "mobile" ? styles.embedFrameMobile : ""}`}
+                  onLoad={pushDraftToEmbed}
+                />
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className={styles.tabs}>
+                {GROUPS.map((group) => (
+                  <button
+                    key={group.id}
+                    type="button"
+                    className={`${styles.tabBtn} ${activeGroup === group.id ? styles.tabBtnActive : ""}`}
+                    onClick={() => setActiveGroup(group.id)}
+                  >
+                    {group.label}
+                  </button>
+                ))}
+              </div>
 
           {activeGroup === "branding" && (
             <div className={styles.brandPreview} style={{ background: primaryColor }}>
@@ -447,6 +666,8 @@ export default function CmsSettingsPage() {
                 </p>
               </div>
             </div>
+          )}
+            </>
           )}
 
           <div className={styles.actions}>

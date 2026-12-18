@@ -20,9 +20,20 @@ const workspaceLinks = [
   { label: "Dashboard", href: "/dashboard", icon: "dashboard", permission: null },
   { label: "Volunteers", href: "/volunteers", icon: "users", showPendingBadge: true, permission: "volunteer_approvals" },
   { label: "Operations", href: "/operations", icon: "operations", permission: "operation_management" },
-  { label: "Attendance", href: "/attendance", icon: "attendance", permission: "attendance_confirmation" },
+  {
+    label: "Attendance",
+    href: "/attendance",
+    icon: "attendance",
+    permission: null,
+    children: [
+      { label: "Volunteer Attendance", href: "/attendance?view=volunteers", view: "volunteers", permission: "attendance_confirmation" },
+      { label: "Personal Attendance", href: "/attendance?view=personal", view: "personal", permission: null },
+    ],
+  },
   { label: "Community", href: "/community", icon: "community", permission: "community_publishing" },
   { label: "Reports", href: "/reports", icon: "reports", permission: "reports_exports" },
+  { label: "Admin Chat", href: "/admin-chat", icon: "chat", permission: null },
+  { label: "Preferences", href: "/preferences", icon: "preferences", permission: null },
 ];
 
 const adminLinks = [
@@ -37,7 +48,28 @@ export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const [resizing, setResizing] = useState(false);
+  const [attendanceOpen, setAttendanceOpen] = useState(pathname === "/attendance");
+  const [attendanceView, setAttendanceView] = useState("volunteers");
   const dragStartRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    function syncView() {
+      const params = new URLSearchParams(window.location.search);
+      const next = params.get("view") === "personal" ? "personal" : "volunteers";
+      setAttendanceView(next);
+      if (window.location.pathname === "/attendance") {
+        setAttendanceOpen(true);
+      }
+    }
+    syncView();
+    window.addEventListener("popstate", syncView);
+    window.addEventListener("esagip:attendance-view", syncView);
+    return () => {
+      window.removeEventListener("popstate", syncView);
+      window.removeEventListener("esagip:attendance-view", syncView);
+    };
+  }, [pathname]);
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -137,6 +169,77 @@ export default function Sidebar() {
 
   const renderLinks = (items) =>
     items.map((link) => {
+      if (Array.isArray(link.children)) {
+        const visibleChildren = link.children.filter((child) => can(child.permission, user));
+        if (visibleChildren.length === 0) return null;
+        const parentActive = pathname === link.href;
+        const defaultHref = visibleChildren[0].href;
+        if (collapsed) {
+          return (
+            <Link
+              className={`${styles.link} ${parentActive ? styles.active : ""}`}
+              href={defaultHref}
+              key={link.href}
+              aria-label={link.label}
+              aria-current={parentActive ? "page" : undefined}
+              title={link.label}
+            >
+              <Icon name={link.icon} className={styles.icon} />
+              <span className={styles.linkLabel}>{link.label}</span>
+            </Link>
+          );
+        }
+        return (
+          <div className={styles.navGroup} key={link.href}>
+            <button
+              type="button"
+              className={`${styles.link} ${styles.dropdownTrigger} ${parentActive ? styles.active : ""}`}
+              onClick={() => setAttendanceOpen((prev) => !prev)}
+              aria-expanded={attendanceOpen}
+              aria-label={link.label}
+              title={link.label}
+            >
+              <Icon name={link.icon} className={styles.icon} />
+              <span className={styles.linkLabel}>{link.label}</span>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={`${styles.chevron} ${attendanceOpen ? styles.chevronOpen : ""}`.trim()}
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            {attendanceOpen && (
+              <div className={styles.subNav}>
+                {visibleChildren.map((child) => {
+                  const isChildActive =
+                    parentActive &&
+                    (child.view === attendanceView ||
+                      (visibleChildren.length === 1 && child.view === "personal"));
+                  return (
+                    <Link
+                      key={child.href}
+                      href={child.href}
+                      className={`${styles.subLink} ${isChildActive ? styles.subLinkActive : ""}`.trim()}
+                      onClick={() => setAttendanceView(child.view)}
+                      aria-current={isChildActive ? "page" : undefined}
+                    >
+                      <span className={styles.subDot} aria-hidden="true" />
+                      <span>{child.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      }
+
       const active = pathname === link.href;
       const badgeCount =
         link.showPendingBadge && typeof pendingVolunteerCount === "number" && pendingVolunteerCount > 0

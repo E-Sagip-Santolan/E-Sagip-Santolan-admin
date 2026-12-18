@@ -18,6 +18,7 @@ import ReadinessAnalyticsPanel from "@/components/ReadinessAnalyticsPanel";
 import ServerStatusCard from "@/components/ServerStatusCard";
 import { getAdminReadinessAnalytics, getDashboard } from "@/lib/api";
 import { can } from "@/lib/auth";
+import { getCached, setCached } from "@/lib/cache";
 import { formatDateTime, getInitials } from "@/lib/rbac";
 import styles from "./page.module.css";
 
@@ -85,13 +86,22 @@ export default function DashboardPage() {
       setLoading(true);
     }
     setError("");
+
+    // Fire readiness analytics independently so Fire & Flood peak trends never block core KPIs
+    getAdminReadinessAnalytics()
+      .then((analyticsRes) => {
+        if (analyticsRes?.data) {
+          setReadinessAnalytics(analyticsRes.data);
+          setCached("dashboard-readiness", analyticsRes.data);
+        }
+      })
+      .catch(() => null);
+
     try {
-      const [response, analyticsRes] = await Promise.all([
-        getDashboard(),
-        getAdminReadinessAnalytics().catch(() => null),
-      ]);
-      setData(response?.data || null);
-      if (analyticsRes?.data) setReadinessAnalytics(analyticsRes.data);
+      const response = await getDashboard();
+      const nextData = response?.data || null;
+      setData(nextData);
+      if (nextData) setCached("dashboard-summary", nextData);
     } catch (err) {
       setError(err?.message || "Unable to load dashboard summary.");
     } finally {
@@ -101,19 +111,42 @@ export default function DashboardPage() {
 
   useEffect(() => {
     let active = true;
+    const cachedSummary = getCached("dashboard-summary");
+    const cachedAnalytics = getCached("dashboard-readiness");
+
+    if (cachedSummary || cachedAnalytics) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        if (cachedSummary) {
+          setData(cachedSummary);
+          setLoading(false);
+        }
+        if (cachedAnalytics) {
+          setReadinessAnalytics(cachedAnalytics);
+        }
+      });
+    }
+
+    getAdminReadinessAnalytics()
+      .then((analyticsRes) => {
+        if (active && analyticsRes?.data) {
+          setReadinessAnalytics(analyticsRes.data);
+          setCached("dashboard-readiness", analyticsRes.data);
+        }
+      })
+      .catch(() => null);
+
     (async () => {
       try {
-        const [response, analyticsRes] = await Promise.all([
-          getDashboard(),
-          getAdminReadinessAnalytics().catch(() => null),
-        ]);
+        const response = await getDashboard();
         if (active) {
-          setData(response?.data || null);
-          if (analyticsRes?.data) setReadinessAnalytics(analyticsRes.data);
+          const nextData = response?.data || null;
+          setData(nextData);
+          if (nextData) setCached("dashboard-summary", nextData);
           setError("");
         }
       } catch (err) {
-        if (active) {
+        if (active && !cachedSummary) {
           setError(err?.message || "Unable to load dashboard summary.");
         }
       } finally {
